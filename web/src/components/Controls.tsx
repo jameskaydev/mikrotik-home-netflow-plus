@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { PresetRange, RangeName, ZoneName } from "../lib/api";
 import { useView } from "../lib/view";
+import { IconCalendar, IconChevron, IconX } from "./Icons";
 
 export function Segmented<T extends string>({ label, options, value, onChange }: {
   label: string;
@@ -38,7 +39,8 @@ export function RangeControl({ live = false }: { live?: boolean }) {
   const today = dateLabel(new Date());
   const [from, setFrom] = useState(() => custom ? dateLabel(new Date(bounds[0] * 1000)) : today);
   const [to, setTo] = useState(() => custom ? dateLabel(new Date(bounds[1] * 1000 - 1)) : today);
-  const [editing, setEditing] = useState(custom);
+  const [editing, setEditing] = useState(false);
+  const panelId = useId();
   const [error, setError] = useState("");
   const names: PresetRange[] = live ? ["live", "15m", "1h", "6h", "24h", "7d", "30d"] : ["15m", "1h", "6h", "24h", "7d", "30d"];
   const value: RangeName = !live && range === "live" ? "1h" : range;
@@ -58,6 +60,7 @@ export function RangeControl({ live = false }: { live?: boolean }) {
     setFrom(start);
     setTo(finish);
     setRange(`custom:${first}:${last}`);
+    setEditing(false);
   }
   function preset(which: "today" | "yesterday" | "week" | "month") {
     const d = new Date();
@@ -68,26 +71,50 @@ export function RangeControl({ live = false }: { live?: boolean }) {
     apply(dateLabel(d), finish);
   }
   return (
-    <div className="range-calendar">
+    <div className="range-calendar" onKeyDown={(e) => {
+      if (e.key === "Escape" && editing) {
+        setEditing(false);
+        e.currentTarget.querySelector<HTMLButtonElement>(".range-calendar-toggle")?.focus();
+      }
+    }}>
       <div className="range-calendar-top">
         <Segmented<RangeName> label="Time range" value={value} onChange={(r) => { setRange(r); setEditing(false); setError(""); }}
           options={names.map((n) => ({ value: n, label: n === "live" ? <><span className="live-dot" />Live</> : RANGE_LABELS[n] }))} />
-        <button type="button" className={"seg-btn" + (custom ? " on" : "")} aria-expanded={editing} onClick={() => setEditing(!editing)}>Custom dates</button>
+        <button type="button" className={"btn range-calendar-toggle" + (custom || editing ? " on" : "")}
+          aria-expanded={editing} aria-controls={panelId} onClick={() => {
+            if (!editing) {
+              setFrom(custom ? dateLabel(new Date(bounds[0] * 1000)) : today);
+              setTo(custom ? dateLabel(new Date(bounds[1] * 1000 - 1)) : today);
+              setError("");
+            }
+            setEditing(!editing);
+          }}>
+          <IconCalendar /> Custom dates <IconChevron className="range-calendar-chevron" />
+        </button>
       </div>
-      {custom && <small className="dim">{dateLabel(new Date(bounds[0] * 1000))} – {dateLabel(new Date(bounds[1] * 1000 - 1))} · hourly summaries</small>}
-      {editing && <form className="range-calendar-form" onSubmit={(e) => { e.preventDefault(); apply(from, to); }}>
-        <div className="range-calendar-top">
-          <button className="seg-btn" type="button" onClick={() => preset("today")}>Today</button>
-          <button className="seg-btn" type="button" onClick={() => preset("yesterday")}>Yesterday</button>
-          <button className="seg-btn" type="button" onClick={() => preset("week")}>This week</button>
-          <button className="seg-btn" type="button" onClick={() => preset("month")}>This month</button>
+      {custom && <small className="range-calendar-summary" aria-live="polite">
+        <IconCalendar /> {dateLabel(new Date(bounds[0] * 1000))} – {dateLabel(new Date(bounds[1] * 1000 - 1))} <span>· Hourly summaries</span>
+      </small>}
+      {editing && <form id={panelId} className="range-calendar-form" aria-label="Custom date range" onSubmit={(e) => { e.preventDefault(); apply(from, to); }}>
+        <div className="range-calendar-heading">
+          <div><strong>Date range</strong><small>Choose a reporting period</small></div>
+          <button className="icon-btn" type="button" aria-label="Close date range" onClick={() => setEditing(false)}><IconX /></button>
         </div>
-        <div className="range-calendar-top">
-          <label>From <input className="input" type="date" value={from} max={today} required onChange={(e) => setFrom(e.target.value)} /></label>
-          <label>To <input className="input" type="date" value={to} max={today} required onChange={(e) => setTo(e.target.value)} /></label>
-          <button className="seg-btn" type="submit">Apply</button>
+        <div className="range-calendar-shortcuts" role="group" aria-label="Calendar presets">
+          <button className="btn" type="button" onClick={() => preset("today")}>Today</button>
+          <button className="btn" type="button" onClick={() => preset("yesterday")}>Yesterday</button>
+          <button className="btn" type="button" onClick={() => preset("week")}>This week</button>
+          <button className="btn" type="button" onClick={() => preset("month")}>This month</button>
         </div>
-        <small className="dim">Local timezone: {Intl.DateTimeFormat().resolvedOptions().timeZone}. Only retained hourly data is included; missing history is not proof of zero usage.</small>
+        <div className="range-calendar-fields">
+          <label className="field">From <input className="input" type="date" value={from} max={to || today} required onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="field">To <input className="input" type="date" value={to} min={from || undefined} max={today} required onChange={(e) => setTo(e.target.value)} /></label>
+          <button className="btn primary range-calendar-apply" type="submit">Apply range</button>
+        </div>
+        <div className="range-calendar-note">
+          <strong>{Intl.DateTimeFormat().resolvedOptions().timeZone}</strong>
+          <span>Hourly summaries · Only retained history is included. Missing data does not indicate zero usage.</span>
+        </div>
         {error && <div role="alert" className="error-note">{error}</div>}
       </form>}
     </div>

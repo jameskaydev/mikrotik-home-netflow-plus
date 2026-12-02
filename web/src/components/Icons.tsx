@@ -40,3 +40,5 @@ export const IconCopy = (p: P) => <Icon {...p}><rect x="9" y="9" width="11" heig
 export const IconRouter = (p: P) => <Icon {...p}><rect x="3" y="13" width="18" height="7" rx="2" /><path d="M7 16.5h.01M11 16.5h.01M12 13V9M8.5 6.5a5 5 0 0 1 7 0M6 4a8.5 8.5 0 0 1 12 0" /></Icon>;
 export const IconDisplay = (p: P) => <Icon {...p}><rect x="3" y="5" width="18" height="12" rx="2" /><path d="M7 13l3-3 2.5 2L17 8M9 21h6" /></Icon>;
 export const IconLogout = (p: P) => <Icon {...p}><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h10" /></Icon>;
+
+export const IconCalendar = (p: P) => <Icon {...p}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 3v4M17 3v4M3 10h18" /></Icon>;
