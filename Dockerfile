@@ -43,9 +43,10 @@ RUN mkdir -p /out/data
 # ---- runtime ----
 FROM gcr.io/distroless/static-debian12:nonroot
 ARG VERSION=dev
+ARG SOURCE_URL=https://github.com/thedyerman/mikrotik-home-netflow-plus
 LABEL org.opencontainers.image.title="mikrotik-home-netflow-plus" \
       org.opencontainers.image.description="Live network traffic per connection and per device for MikroTik routers (IPFIX + RouterOS API), with a web interface and wall display." \
-      org.opencontainers.image.source="https://github.com/thedyerman/mikrotik-home-netflow-plus" \
+      org.opencontainers.image.source="${SOURCE_URL}" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.licenses="Apache-2.0"
 COPY LICENSE NOTICE /licenses/
