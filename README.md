@@ -1,5 +1,8 @@
 # mikrotik-home-netflow-plus
 
+> **About this fork:** The default branch contains upstream code plus this documentation notice. The maintained preview adds calendar reports, selectable reporting timezones and embedded-router historical query optimisations. See the [fork overview and installation instructions](https://github.com/jameskaydev/mikrotik-home-netflow-plus/tree/feature/custom-date-range#why-use-this-fork), [changelog](https://github.com/jameskaydev/mikrotik-home-netflow-plus/tree/feature/custom-date-range/CHANGELOG.md), and [preview pull request](https://github.com/jameskaydev/mikrotik-home-netflow-plus/pull/1). The upstream installation instructions below do not install the fork's enhancements.
+
+
 Live network traffic for a MikroTik router, grouped per connection and per device, in a web interface you host yourself.
 
 One Go binary, one container, one SQLite file. No cloud service, no agents on your devices.
