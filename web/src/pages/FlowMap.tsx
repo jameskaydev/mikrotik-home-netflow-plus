@@ -1,22 +1,24 @@
 import { query, type SankeyData } from "../lib/api";
 import { bytes } from "../lib/format";
 import { navigate, useFetch } from "../lib/hooks";
-import { historical, useView } from "../lib/view";
-import { Card, Empty, ErrorNote, PageHead, RangeControl, ZoneControl } from "../components/Controls";
+import { heavyRange, historical, reportInterval, useView } from "../lib/view";
+import { BoundaryNotice, Card, Empty, ErrorNote, PageHead, RangeControl, ZoneControl } from "../components/Controls";
 import { Sankey } from "../components/Sankey";
 
 export function FlowMap() {
   const { range, zone } = useView();
   const r = historical(range);
-  const res = useFetch<SankeyData>(`/api/v1/sankey${query({ range: r, zone })}`, 60_000);
+  const res = useFetch<SankeyData>(`/api/v1/sankey${query({ range: r, zone })}`, reportInterval(r, 60_000));
   const data = res.data;
   return (
     <div className="page">
       <PageHead title="Flow map" sub="Which devices use which services, and where the traffic goes">
         <ZoneControl />
         <RangeControl />
+        {heavyRange(r) && <button className="btn" onClick={res.reload}>Refresh report</button>}
       </PageHead>
       {res.error && <ErrorNote message={res.error} />}
+      <BoundaryNotice estimated={data?.estimated} />
       <Card stale={res.stale} note={data && data.total > 0 ? `${bytes(data.total)} in total. Ribbon thickness is volume; hover for numbers, click a node to see its connections.` : undefined}>
         {data && data.nodes.length > 0 ? (
           <Sankey data={data} onSelect={(n) => {

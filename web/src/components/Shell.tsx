@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
+import { timezoneOptions } from "../lib/timezone";
 import { post } from "../lib/api";
 import { href, useRoute } from "../lib/hooks";
 import { useLive } from "../lib/live";
@@ -17,7 +18,8 @@ const NAV = [
 export function Shell({ children, canLogout }: { children: ReactNode; canLogout: boolean }) {
   const route = useRoute();
   const { tick, connected } = useLive();
-  const { theme, setTheme } = useView();
+  const { theme, setTheme, timezonePreference, timezone, setTimezone } = useView();
+  const timezones = useMemo(timezoneOptions, []);
   const section = "/" + (route.segments[0] ?? "");
 
   let state: { cls: string; label: string; detail: string };
@@ -63,6 +65,14 @@ export function Shell({ children, canLogout }: { children: ReactNode; canLogout:
             <span className="state-label">{state.label}</span>
             <span className="state-detail">{state.detail}</span>
           </div>
+          <label className="field timezone-setting">
+            <span>Reporting timezone</span>
+            <select className="input" value={timezonePreference} onChange={e => setTimezone(e.target.value)} title="Changing timezone clears the current custom date selection">
+              <option value="auto">Automatic (browser)</option>
+              {[...new Set([...timezones, ...(timezonePreference !== "auto" ? [timezonePreference] : []), timezone])].sort().map(t => <option key={t} value={t}>{t}</option>)}
+            </select>
+            <small className="dim">{timezonePreference === "auto" ? timezone : "Saved on this browser"}</small>
+          </label>
           <div className="side-actions">
             <button type="button" className="icon-btn" onClick={() => setTheme(nextTheme)} title={`Theme: ${theme}. Switch to ${nextTheme}.`} aria-label={`Theme: ${theme}. Switch to ${nextTheme}.`}>
               <ThemeIcon />

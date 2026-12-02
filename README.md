@@ -1,6 +1,45 @@
 # mikrotik-home-netflow-plus
 
-> **About this fork:** The default branch contains upstream code plus this documentation notice. The maintained preview adds calendar reports, selectable reporting timezones and embedded-router historical query optimisations. See the [fork overview and installation instructions](https://github.com/jameskaydev/mikrotik-home-netflow-plus/tree/feature/custom-date-range#why-use-this-fork), [changelog](https://github.com/jameskaydev/mikrotik-home-netflow-plus/tree/feature/custom-date-range/CHANGELOG.md), and [preview pull request](https://github.com/jameskaydev/mikrotik-home-netflow-plus/pull/1). The upstream installation instructions below do not install the fork's enhancements.
+> **Community fork by jameskaydev — calendar reporting and embedded-router performance.**
+> Based on [upstream NetFlow Plus](https://github.com/thedyerman/mikrotik-home-netflow-plus) v1.2.3. This fork preserves upstream attribution and licence.
+> The enhancements are currently a **preview**, not an official upstream release. See [main branch](https://github.com/jameskaydev/mikrotik-home-netflow-plus/tree/main), [fork changelog](https://github.com/jameskaydev/mikrotik-home-netflow-plus/blob/main/CHANGELOG.md), [reporting guide](https://github.com/jameskaydev/mikrotik-home-netflow-plus/blob/main/docs/CUSTOM-DATE-RANGES.md) and [pull request #1](https://github.com/jameskaydev/mikrotik-home-netflow-plus/pull/1).
+
+## Why use this fork?
+
+| Capability | Upstream v1.2.3 | This fork preview |
+|---|---|---|
+| Historical periods | Rolling presets from 15m to 30d | Same presets plus calendar start/end dates and Today, Yesterday, This week, This month |
+| Reporting timezone | Browser-local display | Selectable IANA timezone, including fractional-hour offsets and DST-aware calendar boundaries |
+| Historical device reports | Frequent automatic polling | Slower long-range refreshes, bounded RAM cache, serialized expensive requests and on-demand long-range device flow maps |
+| Date labels | Rolling range labels | Human-readable calendar dates for custom device reports |
+| Live traffic | Real-time monitoring | Preserved, with independent live device rate updates during longer reports |
+| Storage | SQLite rollups | Reuses existing rollups; no added historical tables or required retention changes |
+
+Choose this fork if you need daily, weekly or monthly usage reports aligned to a specific local timezone, or want to reduce repeated historical reporting work on a resource-constrained collector. Tested interactively by the maintainer on a MikroTik RB4011 ARMv7 RouterOS container; performance varies with traffic volume, range and retained data. No guaranteed CPU reduction or blanket hardware compatibility is claimed.
+
+### Install the fork preview
+
+Public multi-platform GHCR image (linux/arm/v7, linux/arm64, linux/amd64):
+
+```sh
+docker pull ghcr.io/jameskaydev/mikrotik-home-netflow-plus:custom-date-range-preview
+```
+
+For reproducible deployments, pin the tested code build:
+
+```sh
+docker pull ghcr.io/jameskaydev/mikrotik-home-netflow-plus:sha-74cb0b4decf471821ff7aaec2120c7414ea73284
+```
+
+With an existing upstream Docker Compose setup, override its service image with the fork image above, preserving its configuration and persistent `/data` mount. Back up the database before updating. Never run two collectors against the same SQLite database concurrently. For RouterOS containers, use the GHCR registry and the matching repository/tag, preserving the existing network, environment and data mount; follow [RouterOS container documentation](https://help.mikrotik.com/docs/spaces/ROS/pages/84901929/Container). Direct-on-router deployments must be sized conservatively; persistent internal flash has finite endurance.
+
+The original Docker Hub image, apt packages, and upstream release links in the inherited documentation below are **upstream distributions, not this fork**. Fork builds are published to GHCR only. The main branch publishes the `latest` tag after CI passes; the feature branch retains its separate preview tag. Existing preview installations can keep their pinned image. Check [Actions](https://github.com/jameskaydev/mikrotik-home-netflow-plus/actions) before upgrading.
+
+### Reporting limitations
+
+Calendar reports are limited to 366 days per request and to retained data. Older partial boundary hours may be estimated when minute rollups are incomplete; the interface flags estimates. Historical flows show complete retained connections overlapping the interval, not byte totals clipped to the interval. Completed reports load once and can be manually refreshed; late-arriving data may require a refresh. This fork does not add per-interface historical accounting.
+
+---
 
 
 Live network traffic for a MikroTik router, grouped per connection and per device, in a web interface you host yourself.

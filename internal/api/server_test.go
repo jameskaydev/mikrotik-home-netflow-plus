@@ -84,3 +84,15 @@ func TestClientRoutesFallBackToTheApp(t *testing.T) {
 		t.Fatalf("unknown API path: status %d", rec.Code)
 	}
 }
+
+// Invalid custom dates must fail before any database or engine access.
+func TestInvalidCustomRanges(t *testing.T) {
+	h := testServer("")
+	for _, path := range []string{"/api/v1/overview", "/api/v1/devices", "/api/v1/devices/1", "/api/v1/sankey", "/api/v1/flows"} {
+		for _, value := range []string{"custom", "custom:3600:0", "custom:1:3600", "custom:0:999999999999999999", "custom:bad:7200"} {
+			if rec := get(h, path+"?range="+value, nil); rec.Code != http.StatusBadRequest {
+				t.Errorf("%s %s: status %d", path, value, rec.Code)
+			}
+		}
+	}
+}

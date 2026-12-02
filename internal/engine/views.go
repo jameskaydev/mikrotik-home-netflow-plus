@@ -3,6 +3,8 @@ package engine
 import (
 	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"mikrotik-home-netflow-plus/internal/enrich"
@@ -28,8 +30,45 @@ var ranges = []Range{
 	{"30d", 30 * 86400, 0, 4 * 3600, true},
 }
 
+// customBounds parses a fixed half-open range of UTC minute boundaries.
+// Fractional boundary hours are reconciled with retained minute rollups.
+// Limit requests to 366 days to keep chart and query work bounded.
+func customBounds(name string) (from, to int64, ok bool) {
+	parts := strings.Split(name, ":")
+	if len(parts) != 3 || parts[0] != "custom" {
+		return 0, 0, false
+	}
+	from, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return 0, 0, false
+	}
+	to, err = strconv.ParseInt(parts[2], 10, 64)
+	if err != nil || from < 0 || to <= from || to-from > 366*86400 || from%60 != 0 || to%60 != 0 {
+		return 0, 0, false
+	}
+	return from, to, true
+}
+
+// ValidateRange rejects invalid custom requests rather than silently returning
+// an unrelated rolling one-hour report.
+func ValidateRange(name string, now time.Time) error {
+	if !strings.HasPrefix(name, "custom") {
+		return nil
+	}
+	from, _, ok := customBounds(name)
+	if !ok || from > now.Unix() {
+		return fmt.Errorf("custom range requires ordered UTC minute boundaries, at most 366 days, and a start not in the future")
+	}
+	return nil
+}
+
 // ParseRange looks up a range by name, defaulting to one hour.
 func ParseRange(name string) Range {
+	if from, to, ok := customBounds(name); ok {
+		seconds := to - from
+		step := max(int64(3600), ((seconds+240*3600-1)/(240*3600))*3600)
+		return Range{Name: name, Seconds: seconds, RollStep: step, Hourly: true}
+	}
 	for _, r := range ranges {
 		if r.Name == name {
 			return r
@@ -56,7 +95,15 @@ func ParseZones(name string) []uint8 {
 
 func (r Range) filter(now time.Time, zones []uint8) store.Filter {
 	to := now.Unix() + 1
+	if from, end, ok := customBounds(r.Name); ok {
+		return store.Filter{From: from, To: min(end, to), Zones: zones, Hourly: true, Hybrid: true, EndBoundary: end <= to}
+	}
 	return store.Filter{From: to - r.Seconds, To: to, Zones: zones, Hourly: r.Hourly}
+}
+
+// RangeEstimated indicates whether any boundary hour needs estimation.
+func (e *Engine) RangeEstimated(name string) (bool,error) {
+	return e.st.BoundaryEstimated(ParseRange(name).filter(time.Now(),nil))
 }
 
 // VolItem is one entry of a ranking by volume.
@@ -73,6 +120,7 @@ type VolItem struct {
 // Overview is the data behind the dashboard for a historical range.
 type Overview struct {
 	Range       string       `json:"range"`
+	Estimated bool `json:"estimated"`
 	From        int64        `json:"from"`
 	To          int64        `json:"to"`
 	Step        int64        `json:"step"`
@@ -118,14 +166,24 @@ func (e *Engine) Overview(rangeName, zoneName string, dev int64) (*Overview, err
 		}
 	}
 	o.Series, o.PeakDown, o.PeakUp = fillSeries(pts, f.From, f.To, o.Step)
+	if f.Hybrid {
+		o.PeakDown,o.PeakUp=0,0
+		for i:=range o.Series {
+			row:=&o.Series[i]
+			start:=int64(row[0]); duration:=min(start+o.Step,f.To)-max(start,f.From)
+			if duration>0 { row[0]=float64(max(start,f.From)); row[1]*=float64(o.Step)/float64(duration); row[2]*=float64(o.Step)/float64(duration) }
+			o.PeakDown=max(o.PeakDown,row[1]); o.PeakUp=max(o.PeakUp,row[2])
+		}
+		if o.Estimated,err=e.st.BoundaryEstimated(f); err!=nil { return nil,err }
+	}
 
 	tot, err := e.st.Totals(f)
 	if err != nil {
 		return nil, err
 	}
 	o.Down, o.Up, o.Conns = tot.Down, tot.Up, tot.Conns
-	if o.TopDevices, err = e.top(f, "dev", 10); err != nil {
-		return nil, err
+	if dev == 0 {
+		if o.TopDevices, err = e.top(f, "dev", 10); err != nil { return nil,err }
 	}
 	if o.TopDests, err = e.top(f, "dest", 10); err != nil {
 		return nil, err
@@ -222,6 +280,17 @@ func (e *Engine) deviceInfo(d *Device) DeviceInfo {
 		info.IPs = append(info.IPs, a.String())
 	}
 	return info
+}
+
+// LiveDevices supplies current rates and last-seen without any historical SQL.
+func (e *Engine) LiveDevices() map[int64]DeviceInfo {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out:=make(map[int64]DeviceInfo,len(e.devices))
+	for _,d:=range e.devices {out[d.DID]=e.deviceInfo(d)}
+	rows,_:=e.liveRowsLocked(time.Now())
+	for _,r:=range rows {if r.Zone=="local"{continue}; d,ok:=out[r.Dev];if !ok{continue};d.LiveDown+=r.Down;d.LiveUp+=r.Up;d.LiveConns++;out[r.Dev]=d}
+	return out
 }
 
 const sparkBuckets = 48
@@ -321,13 +390,11 @@ func (e *Engine) Device(did int64, rangeName string) (*DeviceDetail, error) {
 	info.Down, info.Up, info.Conns = o.Down, o.Up, o.Conns
 	det := &DeviceDetail{Device: info, Overview: o, Zones: map[string][2]uint64{}}
 	r := ParseRange(rangeName)
-	for _, z := range []flow.Zone{flow.ZoneWAN, flow.ZoneSite, flow.ZoneLocal} {
-		f := r.filter(time.Now(), []uint8{uint8(z)})
-		f.Dev = did
-		if t, err := e.st.Totals(f); err == nil {
-			det.Zones[z.String()] = [2]uint64{t.Down, t.Up}
-		}
-	}
+	f:=r.filter(time.Unix(o.To-1,0),nil)
+	f.Dev=did
+	zones,err:=e.st.ZoneTotals(f)
+	if err!=nil{return nil,err}
+	for _,z:=range []flow.Zone{flow.ZoneWAN,flow.ZoneSite,flow.ZoneLocal}{det.Zones[z.String()]=zones[uint8(z)]}
 	e.mu.Lock()
 	rows, _ := e.liveRowsLocked(time.Now())
 	e.mu.Unlock()
@@ -363,6 +430,7 @@ type SankeyData struct {
 	Nodes []SankeyNode `json:"nodes"`
 	Links []SankeyLink `json:"links"`
 	Total uint64       `json:"total"`
+	Estimated bool `json:"estimated"`
 }
 
 // Sankey builds the flow map for a range, keeping the heaviest nodes in each
@@ -375,6 +443,8 @@ func (e *Engine) Sankey(rangeName, zoneName string, dev int64) (*SankeyData, err
 	if err != nil {
 		return nil, err
 	}
+	estimated,err:=e.st.BoundaryEstimated(f)
+	if err!=nil { return nil,err }
 	keep := func(pick func(store.SankeyRow) int64, n int) map[int64]bool {
 		sum := map[int64]uint64{}
 		for _, r := range rows {
@@ -404,7 +474,7 @@ func (e *Engine) Sankey(rangeName, zoneName string, dev int64) (*SankeyData, err
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	data := &SankeyData{}
+	data := &SankeyData{Estimated:estimated}
 	nodes := map[string]bool{}
 	node := func(col int, id int64, kept bool) string {
 		n := SankeyNode{Col: col, Ref: id}
@@ -489,8 +559,8 @@ type FlowRow struct {
 // Flows returns stored connections for the history table.
 func (e *Engine) Flows(rangeName, zoneName string, f store.ConnFilter) ([]FlowRow, error) {
 	r := ParseRange(rangeName)
-	now := time.Now().Unix() + 1
-	f.From, f.To, f.Zones = now-r.Seconds, now, ParseZones(zoneName)
+	bounds := r.filter(time.Now(), ParseZones(zoneName))
+	f.From, f.To, f.Zones = bounds.From, bounds.To, bounds.Zones
 	rows, err := e.st.Conns(f)
 	if err != nil {
 		return nil, err

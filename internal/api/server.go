@@ -58,6 +58,8 @@ type Server struct {
 	password string
 	log      *slog.Logger
 
+	reportMu sync.Mutex
+	reportCache map[string]cachedReport
 	mu       sync.Mutex
 	sessions map[string]time.Time
 	clients  map[*client]struct{}
@@ -86,14 +88,15 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/v1/live", s.handleLive)
 	api("GET /api/v1/live/series", s.handleLiveSeries)
 	api("GET /api/v1/live/flows", s.handleLiveFlows)
+	api("GET /api/v1/live/devices", s.handleLiveDevices)
 	api("GET /api/v1/status", s.handleStatus)
 	api("GET /api/v1/today", s.handleToday)
-	api("GET /api/v1/overview", s.handleOverview)
-	api("GET /api/v1/devices", s.handleDevices)
-	api("GET /api/v1/devices/{id}", s.handleDevice)
+	api("GET /api/v1/overview", s.customReport(s.handleOverview))
+	api("GET /api/v1/devices", s.customReport(s.handleDevices))
+	api("GET /api/v1/devices/{id}", s.customReport(s.handleDevice))
 	api("PATCH /api/v1/devices/{id}", s.handleRenameDevice)
-	api("GET /api/v1/sankey", s.handleSankey)
-	api("GET /api/v1/flows", s.handleFlows)
+	api("GET /api/v1/sankey", s.customReport(s.handleSankey))
+	api("GET /api/v1/flows", s.customReport(s.handleFlows))
 	api("GET /api/v1/alerts/events", s.handleEvents)
 	api("POST /api/v1/alerts/ack", s.handleAck)
 	api("GET /api/v1/alerts/rules", s.handleRules)
@@ -328,6 +331,10 @@ func (s *Server) handleLiveFlows(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"rows": rows, "mode": mode, "total": total, "ts": time.Now().UnixMilli()})
 }
 
+func (s *Server) handleLiveDevices(w http.ResponseWriter,r *http.Request){
+	writeJSON(w,s.eng.LiveDevices())
+}
+
 // ---- history ----
 
 func (s *Server) handleToday(w http.ResponseWriter, r *http.Request) {
@@ -341,6 +348,10 @@ func (s *Server) handleToday(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
+	if err := engine.ValidateRange(r.URL.Query().Get("range"), time.Now()); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	q := r.URL.Query()
 	o, err := s.eng.Overview(q.Get("range"), q.Get("zone"), 0)
 	if err != nil {
@@ -351,15 +362,25 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
+	if err := engine.ValidateRange(r.URL.Query().Get("range"), time.Now()); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	list, err := s.eng.Devices(r.URL.Query().Get("range"))
 	if err != nil {
 		s.serverError(w, err)
 		return
 	}
-	writeJSON(w, map[string]any{"devices": list})
+	estimated,err:=s.eng.RangeEstimated(r.URL.Query().Get("range"))
+	if err!=nil { s.serverError(w,err); return }
+	writeJSON(w, map[string]any{"devices": list,"estimated":estimated})
 }
 
 func (s *Server) handleDevice(w http.ResponseWriter, r *http.Request) {
+	if err := engine.ValidateRange(r.URL.Query().Get("range"), time.Now()); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	d, err := s.eng.Device(id, r.URL.Query().Get("range"))
 	if err != nil {
@@ -385,10 +406,15 @@ func (s *Server) handleRenameDevice(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, err.Error())
 		return
 	}
+	s.reportMu.Lock();s.reportCache=nil;s.reportMu.Unlock()
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
 func (s *Server) handleSankey(w http.ResponseWriter, r *http.Request) {
+	if err := engine.ValidateRange(r.URL.Query().Get("range"), time.Now()); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	q := r.URL.Query()
 	dev, _ := strconv.ParseInt(q.Get("device"), 10, 64)
 	d, err := s.eng.Sankey(q.Get("range"), q.Get("zone"), dev)
@@ -400,6 +426,10 @@ func (s *Server) handleSankey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleFlows(w http.ResponseWriter, r *http.Request) {
+	if err := engine.ValidateRange(r.URL.Query().Get("range"), time.Now()); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	q := r.URL.Query()
 	f := store.ConnFilter{Text: strings.TrimSpace(q.Get("q")), Port: intParam(r, "port", 0), Sort: q.Get("sort"),
 		Limit: intParam(r, "limit", 200), Offset: max(intParam(r, "offset", 0), 0)}

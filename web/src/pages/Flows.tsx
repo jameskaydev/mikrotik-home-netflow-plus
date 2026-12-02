@@ -3,7 +3,7 @@ import { UnitHold, stableOrder, useFlip } from "../lib/liveui";
 import { query, type FlowRow, type LiveRow } from "../lib/api";
 import { bytes, clockShort, dayTime, duration, endpoint, rate } from "../lib/format";
 import { href, navigate, useFetch, useRoute } from "../lib/hooks";
-import { historical, useView } from "../lib/view";
+import { historical, reportInterval, useView } from "../lib/view";
 import { Card, Empty, ErrorNote, PageHead, RangeControl, Segmented, ZoneControl } from "../components/Controls";
 import { IconChevron, IconLock, IconPause, IconPlay, IconSearch, IconX } from "../components/Icons";
 
@@ -238,7 +238,7 @@ function Chip({ children, onClear }: { children: ReactNode; onClear: () => void 
 
 function History() {
   const route = useRoute();
-  const { range, zone } = useView();
+  const { range, zone, timezone } = useView();
   const r = historical(range);
   const p = route.params;
   const [text, setText] = useState(p.get("q") ?? "");
@@ -251,11 +251,11 @@ function History() {
 
   const filters = { device: p.get("device") ?? undefined, dest: p.get("dest") ?? undefined, service: p.get("service") ?? undefined };
   const label = p.get("label") ?? "";
-  const res = useFetch<{ rows: FlowRow[]; foldBelow: number }>(`/api/v1/flows${query({ range: r, zone, ...filters, q, sort, limit: 300 })}`, 30_000);
+  const res = useFetch<{ rows: FlowRow[]; foldBelow: number }>(`/api/v1/flows${query({ range: r, zone, ...filters, q, sort, limit: 300 })}`, reportInterval(r, 30_000));
   const clear = (key: "device" | "dest" | "service") =>
     navigate("/flows", { tab: "history", ...filters, [key]: undefined, label: undefined });
   const rows = res.data?.rows ?? [];
-  const longRange = r === "7d" || r === "30d";
+  const longRange = r === "7d" || r === "30d" || r.startsWith("custom:");
 
   return (
     <>
@@ -288,18 +288,18 @@ function History() {
                   <td><ServiceCell service={f.service} tunnel={f.tunnel} proto={f.proto} /> <ZoneTag zone={f.zone} /></td>
                   <td className="num">{bytes(f.down)}</td>
                   <td className="num">{bytes(f.up)}</td>
-                  <td className="num">{longRange ? dayTime(f.last) : clockShort(f.last)}</td>
+                  <td className="num">{longRange ? dayTime(f.last, timezone) : clockShort(f.last, timezone)}</td>
                   <td className="num">{duration(f.last - f.first)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {res.data && rows.length === 0 && <Empty>No stored connection matches. Individual connections are kept for 48 hours.</Empty>}
+          {res.data && rows.length === 0 && <Empty>No stored connection matches. Individual connections may have expired under the configured retention policy.</Empty>}
         </div>
       </Card>
       <p className="foot-note">
         {rows.length >= 300 ? "Showing the first 300 matches. " : ""}
-        Connections under {bytes(res.data?.foldBelow ?? 10_000)} are counted in totals but not listed one by one.
+        Connections under {bytes(res.data?.foldBelow ?? 10_000)} are counted in totals but not listed one by one. Stored connection rows include full connection totals, not just bytes transferred within the selected dates.
       </p>
     </>
   );

@@ -14,6 +14,8 @@ type Filter struct {
 	Dest     int64
 	Svc      int64
 	Hourly   bool // read the hourly table instead of the minute table
+	Hybrid bool // custom range with minute-aligned boundaries
+	EndBoundary bool // requested end is not a live cutoff
 }
 
 func (f Filter) table() string {
@@ -44,6 +46,69 @@ func (f Filter) where() (string, []any) {
 	return strings.Join(w, " AND "), args
 }
 
+// boundarySQL constructs at most two edge hours. A live cutoff does not
+// prorate a current-hour total that already contains only received traffic.
+func (f Filter) boundarySQL() (string, []any) {
+	if !f.Hybrid || f.To <= f.From { return "", nil }
+	type edge struct { hour, lo, hi, denom int64 }
+	var edges []edge
+	if f.From%3600 != 0 {
+		h := f.From / 3600 * 3600
+		denom := int64(3600)
+		if !f.EndBoundary && f.To < h+3600 { denom = f.To-h }
+		edges = append(edges, edge{h, f.From, min(f.To,h+3600), denom})
+	}
+	if f.EndBoundary && f.To%3600 != 0 {
+		h := f.To / 3600 * 3600
+		if len(edges)==0 || edges[0].hour!=h { edges=append(edges,edge{h,max(f.From,h),f.To,3600}) }
+	}
+	if len(edges)==0 { return "",nil }
+	values := make([]string,0,len(edges))
+	args := make([]any,0,len(edges)*4)
+	for _,e := range edges {
+		values=append(values,"(?,?,?,?)")
+		args=append(args,e.hour,e.lo,e.hi,e.denom)
+	}
+	// Minute and hourly summaries are written atomically. Reconcile the whole
+	// boundary hour before trusting its surviving minute rows.
+	q := "WITH edges(hour,lo,hi,denom) AS (VALUES "+strings.Join(values,",")+"), quality AS MATERIALIZED (SELECT e.*, (NOT EXISTS (SELECT 1 FROM rollup_1h h WHERE h.ts=e.hour) OR "+
+		"(SELECT COALESCE(SUM(up),0),COALESCE(SUM(down),0),COALESCE(SUM(conns),0) FROM rollup_1h WHERE ts=e.hour) = "+
+		"(SELECT COALESCE(SUM(up),0),COALESCE(SUM(down),0),COALESCE(SUM(conns),0) FROM rollup_1m WHERE ts>=e.hour AND ts<e.hour+3600)) AS exact FROM edges e)"
+	return q,args
+}
+
+// reportSource supplies disjoint rows to all aggregate queries. Fallback
+// estimates assume uniform traffic, with cumulative integer rounding.
+func (f Filter) reportSource() (prefix, table string, args []any) {
+	prefix,args=f.boundarySQL()
+	if prefix=="" { return "",f.table(),nil }
+	weight := func(col string) string {
+		return "CAST(ROUND(h."+col+"*1.0*(q.hi-q.hour)/q.denom) AS INTEGER)-CAST(ROUND(h."+col+"*1.0*(q.lo-q.hour)/q.denom) AS INTEGER)"
+	}
+	// CROSS JOIN keeps the at-most-two edge rows on the outside of the
+	// join. Explicit device restrictions allow the existing (dev,ts)
+	// indexes to constrain every branch before aggregation.
+	hourDev, minuteDev, edgeDev := "", "", ""
+	if f.Dev != 0 {
+		hourDev, minuteDev, edgeDev = " AND dev=?", " AND m.dev=?", " AND h.dev=?"
+	}
+	prefix += ", report_rows AS ("+
+		"SELECT ts,dev,dest,svc,zone,up,down,conns FROM rollup_1h WHERE ts>=? AND ts<? AND ts NOT IN (SELECT hour FROM quality)"+hourDev+
+		" UNION ALL SELECT m.ts,m.dev,m.dest,m.svc,m.zone,m.up,m.down,m.conns FROM quality q CROSS JOIN rollup_1m m ON m.ts>=q.lo AND m.ts<q.hi WHERE q.exact"+minuteDev+
+		" UNION ALL SELECT q.lo,h.dev,h.dest,h.svc,h.zone,"+weight("up")+","+weight("down")+","+weight("conns")+" FROM quality q CROSS JOIN rollup_1h h ON h.ts=q.hour WHERE NOT q.exact"+edgeDev+") "
+	args=append(args,f.From,f.To)
+	if f.Dev!=0 { args=append(args,f.Dev,f.Dev,f.Dev) }
+	return prefix,"report_rows",args
+}
+
+func (s *Store) BoundaryEstimated(f Filter) (bool,error) {
+	q,args:=f.boundarySQL()
+	if q=="" { return false,nil }
+	var estimated bool
+	err:=s.db.QueryRow(q+" SELECT EXISTS(SELECT 1 FROM quality WHERE NOT exact)",args...).Scan(&estimated)
+	return estimated,err
+}
+
 // Point is one bucket of a time series, in bytes.
 type Point struct {
 	TS       int64
@@ -53,8 +118,9 @@ type Point struct {
 // Series returns byte totals per step-second bucket.
 func (s *Store) Series(f Filter, step int64) ([]Point, error) {
 	where, args := f.where()
-	q := fmt.Sprintf("SELECT (ts/%d)*%d AS b, SUM(down), SUM(up) FROM %s WHERE %s GROUP BY b ORDER BY b", step, step, f.table(), where)
-	return s.points(q, args...)
+	prefix, table, sourceArgs := f.reportSource()
+	q := prefix + fmt.Sprintf("SELECT (ts/%d)*%d AS b, SUM(down), SUM(up) FROM %s WHERE %s GROUP BY b ORDER BY b", step, step, table, where)
+	return s.points(q, append(sourceArgs,args...)...)
 }
 
 // WanSeries returns WAN interface byte counts per step-second bucket.
@@ -92,8 +158,9 @@ func (s *Store) Top(f Filter, by string, limit int) ([]TopRow, error) {
 		return nil, fmt.Errorf("store: bad ranking %q", by)
 	}
 	where, args := f.where()
-	q := fmt.Sprintf("SELECT %s, SUM(down), SUM(up), SUM(conns) FROM %s WHERE %s GROUP BY %s ORDER BY SUM(down)+SUM(up) DESC LIMIT ?", by, f.table(), where, by)
-	rows, err := s.db.Query(q, append(args, limit)...)
+	prefix, table, sourceArgs := f.reportSource()
+	q := prefix + fmt.Sprintf("SELECT %s, SUM(down), SUM(up), SUM(conns) FROM %s WHERE %s GROUP BY %s ORDER BY SUM(down)+SUM(up) DESC LIMIT ?", by, table, where, by)
+	rows, err := s.db.Query(q, append(append(sourceArgs,args...), limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -113,8 +180,20 @@ func (s *Store) Top(f Filter, by string, limit int) ([]TopRow, error) {
 func (s *Store) Totals(f Filter) (TopRow, error) {
 	where, args := f.where()
 	var down, up, conns sql.NullInt64
-	err := s.db.QueryRow("SELECT SUM(down), SUM(up), SUM(conns) FROM "+f.table()+" WHERE "+where, args...).Scan(&down, &up, &conns)
+	prefix, table, sourceArgs := f.reportSource()
+	err := s.db.QueryRow(prefix+"SELECT SUM(down), SUM(up), SUM(conns) FROM "+table+" WHERE "+where, append(sourceArgs,args...)...).Scan(&down, &up, &conns)
 	return TopRow{Down: uint64(down.Int64), Up: uint64(up.Int64), Conns: uint64(conns.Int64)}, err
+}
+
+// ZoneTotals groups traffic by zone in one scan instead of three.
+func (s *Store) ZoneTotals(f Filter) (map[uint8][2]uint64,error) {
+	where,args:=f.where()
+	prefix,table,sourceArgs:=f.reportSource()
+	rows,err:=s.db.Query(prefix+"SELECT zone,SUM(down),SUM(up) FROM "+table+" WHERE "+where+" GROUP BY zone",append(sourceArgs,args...)...)
+	if err!=nil{return nil,err};defer rows.Close()
+	out:=map[uint8][2]uint64{}
+	for rows.Next(){var z uint8;var d,u uint64;if err:=rows.Scan(&z,&d,&u);err!=nil{return nil,err};out[z]=[2]uint64{d,u}}
+	return out,rows.Err()
 }
 
 // DevicePoint is one bucket of a per-device series.
@@ -126,8 +205,9 @@ type DevicePoint struct {
 // DeviceSeries returns a series per device, for sparklines.
 func (s *Store) DeviceSeries(f Filter, step int64) ([]DevicePoint, error) {
 	where, args := f.where()
-	q := fmt.Sprintf("SELECT dev, (ts/%d)*%d AS b, SUM(down), SUM(up) FROM %s WHERE %s GROUP BY dev, b ORDER BY dev, b", step, step, f.table(), where)
-	rows, err := s.db.Query(q, args...)
+	prefix, table, sourceArgs := f.reportSource()
+	q := prefix + fmt.Sprintf("SELECT dev, (ts/%d)*%d AS b, SUM(down), SUM(up) FROM %s WHERE %s GROUP BY dev, b ORDER BY dev, b", step, step, table, where)
+	rows, err := s.db.Query(q, append(sourceArgs,args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -152,9 +232,10 @@ type SankeyRow struct {
 // Sankey returns the heaviest device/service/destination combinations.
 func (s *Store) Sankey(f Filter, limit int) ([]SankeyRow, error) {
 	where, args := f.where()
-	q := "SELECT dev, svc, dest, SUM(down), SUM(up) FROM " + f.table() + " WHERE " + where +
+	prefix, table, sourceArgs := f.reportSource()
+	q := prefix + "SELECT dev, svc, dest, SUM(down), SUM(up) FROM " + table + " WHERE " + where +
 		" GROUP BY dev, svc, dest ORDER BY SUM(down)+SUM(up) DESC LIMIT ?"
-	rows, err := s.db.Query(q, append(args, limit)...)
+	rows, err := s.db.Query(q, append(append(sourceArgs,args...), limit)...)
 	if err != nil {
 		return nil, err
 	}

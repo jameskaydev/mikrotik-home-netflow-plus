@@ -1,6 +1,7 @@
 // Typed client for the collector's JSON API.
 
-export type RangeName = "live" | "15m" | "1h" | "6h" | "24h" | "7d" | "30d";
+export type PresetRange = "live" | "15m" | "1h" | "6h" | "24h" | "7d" | "30d";
+export type RangeName = PresetRange | `custom:${number}:${number}`;
 export type ZoneName = "external" | "wan" | "site" | "local" | "all";
 
 export interface RateItem { id: number; label: string; kind?: string; down: number; up: number; conns: number }
@@ -33,6 +34,7 @@ export interface VolItem { id: number; label: string; kind?: string; tunnel?: bo
 
 export interface Overview {
   range: string;
+  estimated?: boolean;
   from: number;
   to: number;
   step: number;
@@ -70,7 +72,7 @@ export interface DeviceDetail extends Overview { device: DeviceInfo; zones: Reco
 
 export interface SankeyNode { id: string; col: number; ref: number; label: string; kind?: string }
 export interface SankeyLink { source: string; target: string; down: number; up: number }
-export interface SankeyData { nodes: SankeyNode[]; links: SankeyLink[]; total: number }
+export interface SankeyData { estimated?: boolean; nodes: SankeyNode[]; links: SankeyLink[]; total: number }
 
 export interface AlertEvent {
   id: number; type: string; rule: string; device: number; severity: "info" | "warning" | "critical"; title: string; detail: string;

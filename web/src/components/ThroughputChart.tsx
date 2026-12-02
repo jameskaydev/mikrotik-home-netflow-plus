@@ -27,7 +27,7 @@ export function ThroughputChart({ series, height = 280, fill = false, display = 
   if (fill) height = size.height;
   const tipRef = useRef<HTMLDivElement>(null);
   const plot = useRef<uPlot | null>(null);
-  const { dark } = useView();
+  const { dark, timezone } = useView();
 
   const data = useMemo<uPlot.AlignedData>(() => {
     const xs = new Array<number>(series.length);
@@ -55,9 +55,9 @@ export function ThroughputChart({ series, height = 280, fill = false, display = 
     const spanOf = (u: uPlot) => (u.scales.x.max ?? 0) - (u.scales.x.min ?? 0);
     const xLabel = (u: uPlot, ts: number) => {
       const span = spanOf(u);
-      if (span <= 1200) return clock(ts);
-      if (span <= 2 * 86400) return clockShort(ts);
-      return day(ts);
+      if (span <= 1200) return clock(ts, timezone);
+      if (span <= 2 * 86400) return clockShort(ts, timezone);
+      return day(ts, timezone);
     };
 
     const opts: uPlot.Options = {
@@ -126,7 +126,7 @@ export function ThroughputChart({ series, height = 280, fill = false, display = 
             }
             const ts = u.data[0][idx];
             const span = spanOf(u);
-            tipEl.querySelector<HTMLElement>("[data-t]")!.textContent = span <= 3600 ? clock(ts) : dayTime(ts);
+            tipEl.querySelector<HTMLElement>("[data-t]")!.textContent = span <= 3600 ? clock(ts, timezone) : dayTime(ts, timezone);
             tipEl.querySelector<HTMLElement>("[data-d]")!.textContent = rate(u.data[1][idx] ?? 0);
             tipEl.querySelector<HTMLElement>("[data-u]")!.textContent = rate(Math.abs(u.data[2][idx] ?? 0));
             const x = left + u.over.offsetLeft;
@@ -143,7 +143,7 @@ export function ThroughputChart({ series, height = 280, fill = false, display = 
       u.destroy();
       plot.current = null;
     };
-  }, [wrapRef, width, height, dark, display, fontSize, lineWidth]);
+  }, [wrapRef, width, height, dark, timezone, display, fontSize, lineWidth]);
 
   useEffect(() => {
     plot.current?.setData(data);
@@ -162,6 +162,7 @@ export function ThroughputChart({ series, height = 280, fill = false, display = 
 
 /** The table twin of the chart: the same samples as rows. */
 export function ThroughputTable({ series, maxRows = 120 }: { series: Sample[]; maxRows?: number }) {
+  const { timezone } = useView();
   const stride = Math.max(1, Math.ceil(series.length / maxRows));
   const rows = series.filter((_, i) => i % stride === 0).reverse();
   const span = series.length ? series[series.length - 1][0] - series[0][0] : 0;
@@ -174,7 +175,7 @@ export function ThroughputTable({ series, maxRows = 120 }: { series: Sample[]; m
         <tbody>
           {rows.map(([ts, d, u]) => (
             <tr key={ts}>
-              <td className="mono">{span <= 3600 ? clock(ts) : dayTime(ts)}</td>
+              <td className="mono">{span <= 3600 ? clock(ts, timezone) : dayTime(ts, timezone)}</td>
               <td className="num">{rate(d)}</td>
               <td className="num">{rate(u)}</td>
             </tr>

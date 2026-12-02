@@ -14,6 +14,7 @@ export interface FetchState<T> {
 export function useFetch<T>(url: string | null, refreshMs = 0): FetchState<T> {
   const [state, setState] = useState<{ data?: T; error: string | null; url: string | null }>({ error: null, url: null });
   const [nonce, setNonce] = useState(0);
+  const handledNonce = useRef(0);
   const reload = useCallback(() => setNonce((n) => n + 1), []);
 
   useEffect(() => {
@@ -21,10 +22,13 @@ export function useFetch<T>(url: string | null, refreshMs = 0): FetchState<T> {
     const ctl = new AbortController();
     let timer: number | undefined;
     const load = () => {
-      get<T>(url, ctl.signal)
-        .then((data) => setState({ data, error: null, url }))
+      const manual = handledNonce.current !== nonce;
+      handledNonce.current = nonce;
+      const requestUrl = manual ? url + (url.includes("?") ? "&" : "?") + "_refresh=1" : url;
+      get<T>(requestUrl, ctl.signal)
+        .then((data) => { if (!ctl.signal.aborted) setState({ data, error: null, url }); })
         .catch((e: Error) => {
-          if (e.name !== "AbortError") setState((s) => ({ ...s, error: e.message, url }));
+          if (!ctl.signal.aborted && e.name !== "AbortError") setState((s) => ({ ...s, error: e.message, url }));
         })
         .finally(() => {
           if (refreshMs > 0 && !ctl.signal.aborted) {
