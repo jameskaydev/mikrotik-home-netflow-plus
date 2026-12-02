@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import type { RangeName, ZoneName } from "../lib/api";
+import { useState, type ReactNode } from "react";
+import type { PresetRange, RangeName, ZoneName } from "../lib/api";
 import { useView } from "../lib/view";
 
 export function Segmented<T extends string>({ label, options, value, onChange }: {
@@ -20,15 +20,77 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
   );
 }
 
-const RANGE_LABELS: Record<RangeName, string> = { live: "Live", "15m": "15m", "1h": "1h", "6h": "6h", "24h": "24h", "7d": "7d", "30d": "30d" };
+const RANGE_LABELS: Record<PresetRange, string> = { live: "Live", "15m": "15m", "1h": "1h", "6h": "6h", "24h": "24h", "7d": "7d", "30d": "30d" };
+
+// Format local calendar dates without converting midnight to UTC.
+function dateLabel(d: Date): string {
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+}
+
+function localMidnight(value: string): Date {
+  return new Date(value + "T00:00:00");
+}
 
 export function RangeControl({ live = false }: { live?: boolean }) {
   const { range, setRange } = useView();
-  const names: RangeName[] = live ? ["live", "15m", "1h", "6h", "24h", "7d", "30d"] : ["15m", "1h", "6h", "24h", "7d", "30d"];
-  const value = !live && range === "live" ? "1h" : range;
+  const custom = range.startsWith("custom:");
+  const bounds = custom ? range.split(":").slice(1).map(Number) : [];
+  const today = dateLabel(new Date());
+  const [from, setFrom] = useState(() => custom ? dateLabel(new Date(bounds[0] * 1000)) : today);
+  const [to, setTo] = useState(() => custom ? dateLabel(new Date(bounds[1] * 1000 - 1)) : today);
+  const [editing, setEditing] = useState(custom);
+  const [error, setError] = useState("");
+  const names: PresetRange[] = live ? ["live", "15m", "1h", "6h", "24h", "7d", "30d"] : ["15m", "1h", "6h", "24h", "7d", "30d"];
+  const value: RangeName = !live && range === "live" ? "1h" : range;
+  function apply(start: string, finish: string) {
+    const a = localMidnight(start), b = localMidnight(finish);
+    b.setDate(b.getDate() + 1); // inclusive end date, including DST transitions
+    const first = a.getTime() / 1000, last = b.getTime() / 1000;
+    if (!start || !finish || !Number.isFinite(first) || !Number.isFinite(last) || first >= last || start > today || finish > today || last - first > 366 * 86400) {
+      setError("Choose a valid date range of up to 366 days, ending no later than today.");
+      return;
+    }
+    if (first % 3600 || last % 3600) {
+      setError("Historical reports use UTC hourly buckets; this timezone's midnight is not an exact hour boundary.");
+      return;
+    }
+    setError("");
+    setFrom(start);
+    setTo(finish);
+    setRange(`custom:${first}:${last}`);
+  }
+  function preset(which: "today" | "yesterday" | "week" | "month") {
+    const d = new Date();
+    let finish = today;
+    if (which === "yesterday") { d.setDate(d.getDate() - 1); finish = dateLabel(d); }
+    if (which === "week") d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+    if (which === "month") d.setDate(1);
+    apply(dateLabel(d), finish);
+  }
   return (
-    <Segmented label="Time range" value={value} onChange={setRange}
-      options={names.map((n) => ({ value: n, label: n === "live" ? <><span className="live-dot" />Live</> : RANGE_LABELS[n] }))} />
+    <div className="range-calendar">
+      <div className="range-calendar-top">
+        <Segmented<RangeName> label="Time range" value={value} onChange={(r) => { setRange(r); setEditing(false); setError(""); }}
+          options={names.map((n) => ({ value: n, label: n === "live" ? <><span className="live-dot" />Live</> : RANGE_LABELS[n] }))} />
+        <button type="button" className={"seg-btn" + (custom ? " on" : "")} aria-expanded={editing} onClick={() => setEditing(!editing)}>Custom dates</button>
+      </div>
+      {custom && <small className="dim">{dateLabel(new Date(bounds[0] * 1000))} – {dateLabel(new Date(bounds[1] * 1000 - 1))} · hourly summaries</small>}
+      {editing && <form className="range-calendar-form" onSubmit={(e) => { e.preventDefault(); apply(from, to); }}>
+        <div className="range-calendar-top">
+          <button className="seg-btn" type="button" onClick={() => preset("today")}>Today</button>
+          <button className="seg-btn" type="button" onClick={() => preset("yesterday")}>Yesterday</button>
+          <button className="seg-btn" type="button" onClick={() => preset("week")}>This week</button>
+          <button className="seg-btn" type="button" onClick={() => preset("month")}>This month</button>
+        </div>
+        <div className="range-calendar-top">
+          <label>From <input className="input" type="date" value={from} max={today} required onChange={(e) => setFrom(e.target.value)} /></label>
+          <label>To <input className="input" type="date" value={to} max={today} required onChange={(e) => setTo(e.target.value)} /></label>
+          <button className="seg-btn" type="submit">Apply</button>
+        </div>
+        <small className="dim">Local timezone: {Intl.DateTimeFormat().resolvedOptions().timeZone}. Only retained hourly data is included; missing history is not proof of zero usage.</small>
+        {error && <div role="alert" className="error-note">{error}</div>}
+      </form>}
+    </div>
   );
 }
 

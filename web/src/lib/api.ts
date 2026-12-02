@@ -1,6 +1,7 @@
 // Typed client for the collector's JSON API.
 
-export type RangeName = "live" | "15m" | "1h" | "6h" | "24h" | "7d" | "30d";
+export type PresetRange = "live" | "15m" | "1h" | "6h" | "24h" | "7d" | "30d";
+export type RangeName = PresetRange | `custom:${number}:${number}`;
 export type ZoneName = "external" | "wan" | "site" | "local" | "all";
 
 export interface RateItem { id: number; label: string; kind?: string; down: number; up: number; conns: number }

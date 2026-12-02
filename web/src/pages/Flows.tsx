@@ -255,7 +255,7 @@ function History() {
   const clear = (key: "device" | "dest" | "service") =>
     navigate("/flows", { tab: "history", ...filters, [key]: undefined, label: undefined });
   const rows = res.data?.rows ?? [];
-  const longRange = r === "7d" || r === "30d";
+  const longRange = r === "7d" || r === "30d" || r.startsWith("custom:");
 
   return (
     <>
@@ -294,12 +294,12 @@ function History() {
               ))}
             </tbody>
           </table>
-          {res.data && rows.length === 0 && <Empty>No stored connection matches. Individual connections are kept for 48 hours.</Empty>}
+          {res.data && rows.length === 0 && <Empty>No stored connection matches. Individual connections may have expired under the configured retention policy.</Empty>}
         </div>
       </Card>
       <p className="foot-note">
         {rows.length >= 300 ? "Showing the first 300 matches. " : ""}
-        Connections under {bytes(res.data?.foldBelow ?? 10_000)} are counted in totals but not listed one by one.
+        Connections under {bytes(res.data?.foldBelow ?? 10_000)} are counted in totals but not listed one by one. Stored connection rows include full connection totals, not just bytes transferred within the selected dates.
       </p>
     </>
   );

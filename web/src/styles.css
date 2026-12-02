@@ -395,3 +395,9 @@ tr.nested td:first-child { padding-left: 40px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Calendar reports */
+.range-calendar, .range-calendar-form { display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
+.range-calendar-top { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.range-calendar-form label { display: flex; align-items: center; gap: .3rem; }
+.range-calendar-form input[type=date] { width: auto; max-width: 100%; color-scheme: light dark; }

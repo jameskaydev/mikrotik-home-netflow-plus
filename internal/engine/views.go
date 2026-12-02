@@ -3,6 +3,8 @@ package engine
 import (
 	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"mikrotik-home-netflow-plus/internal/enrich"
@@ -28,8 +30,45 @@ var ranges = []Range{
 	{"30d", 30 * 86400, 0, 4 * 3600, true},
 }
 
+// customBounds parses a fixed half-open range of UTC hour boundaries.
+// Hourly rollups survive minute pruning, so calendar reports use them.
+// Limit requests to 366 days to keep chart and query work bounded.
+func customBounds(name string) (from, to int64, ok bool) {
+	parts := strings.Split(name, ":")
+	if len(parts) != 3 || parts[0] != "custom" {
+		return 0, 0, false
+	}
+	from, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return 0, 0, false
+	}
+	to, err = strconv.ParseInt(parts[2], 10, 64)
+	if err != nil || from < 0 || to <= from || to-from > 366*86400 || from%3600 != 0 || to%3600 != 0 {
+		return 0, 0, false
+	}
+	return from, to, true
+}
+
+// ValidateRange rejects invalid custom requests rather than silently returning
+// an unrelated rolling one-hour report.
+func ValidateRange(name string, now time.Time) error {
+	if !strings.HasPrefix(name, "custom") {
+		return nil
+	}
+	from, _, ok := customBounds(name)
+	if !ok || from > now.Unix() {
+		return fmt.Errorf("custom range requires ordered UTC hour boundaries, at most 366 days, and a start not in the future")
+	}
+	return nil
+}
+
 // ParseRange looks up a range by name, defaulting to one hour.
 func ParseRange(name string) Range {
+	if from, to, ok := customBounds(name); ok {
+		seconds := to - from
+		step := max(int64(3600), ((seconds+240*3600-1)/(240*3600))*3600)
+		return Range{Name: name, Seconds: seconds, RollStep: step, Hourly: true}
+	}
 	for _, r := range ranges {
 		if r.Name == name {
 			return r
@@ -56,6 +95,9 @@ func ParseZones(name string) []uint8 {
 
 func (r Range) filter(now time.Time, zones []uint8) store.Filter {
 	to := now.Unix() + 1
+	if from, end, ok := customBounds(r.Name); ok {
+		return store.Filter{From: from, To: min(end, to), Zones: zones, Hourly: true}
+	}
 	return store.Filter{From: to - r.Seconds, To: to, Zones: zones, Hourly: r.Hourly}
 }
 
@@ -322,7 +364,7 @@ func (e *Engine) Device(did int64, rangeName string) (*DeviceDetail, error) {
 	det := &DeviceDetail{Device: info, Overview: o, Zones: map[string][2]uint64{}}
 	r := ParseRange(rangeName)
 	for _, z := range []flow.Zone{flow.ZoneWAN, flow.ZoneSite, flow.ZoneLocal} {
-		f := r.filter(time.Now(), []uint8{uint8(z)})
+		f := store.Filter{From: o.From, To: o.To, Zones: []uint8{uint8(z)}, Hourly: r.Hourly}
 		f.Dev = did
 		if t, err := e.st.Totals(f); err == nil {
 			det.Zones[z.String()] = [2]uint64{t.Down, t.Up}
@@ -489,8 +531,8 @@ type FlowRow struct {
 // Flows returns stored connections for the history table.
 func (e *Engine) Flows(rangeName, zoneName string, f store.ConnFilter) ([]FlowRow, error) {
 	r := ParseRange(rangeName)
-	now := time.Now().Unix() + 1
-	f.From, f.To, f.Zones = now-r.Seconds, now, ParseZones(zoneName)
+	bounds := r.filter(time.Now(), ParseZones(zoneName))
+	f.From, f.To, f.Zones = bounds.From, bounds.To, bounds.Zones
 	rows, err := e.st.Conns(f)
 	if err != nil {
 		return nil, err

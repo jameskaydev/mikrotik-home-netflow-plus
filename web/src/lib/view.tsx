@@ -30,7 +30,14 @@ export const historical = (r: RangeName): Exclude<RangeName, "live"> => (r === "
 
 /** forceTheme pins the theme regardless of the saved preference (the wall display is always dark). */
 export function ViewProvider({ children, forceTheme }: { children: ReactNode; forceTheme?: "dark" | "light" }) {
-  const [range, setRange] = usePersistent<RangeName>("nfp-range", "live", RANGES);
+  const [savedRange, setSavedRange] = usePersistent<RangeName>("nfp-range", "live", RANGES);
+  // Fixed calendar selections are shared across pages but reset on reload.
+  const [customRange, setCustomRange] = useState<RangeName | null>(null);
+  const range = customRange ?? savedRange;
+  const setRange = useMemo(() => (r: RangeName) => {
+    if (r.startsWith("custom:")) setCustomRange(r);
+    else { setCustomRange(null); setSavedRange(r); }
+  }, [setSavedRange]);
   const [zone, setZone] = usePersistent<ZoneName>("nfp-zone", "external", ZONES);
   const [theme, setTheme] = usePersistent<Theme>("nfp-theme", "auto", ["auto", "dark", "light"]);
   const [osDark, setOsDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
