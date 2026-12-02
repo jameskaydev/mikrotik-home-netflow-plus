@@ -34,6 +34,7 @@ export interface VolItem { id: number; label: string; kind?: string; tunnel?: bo
 
 export interface Overview {
   range: string;
+  estimated?: boolean;
   from: number;
   to: number;
   step: number;
@@ -71,7 +72,7 @@ export interface DeviceDetail extends Overview { device: DeviceInfo; zones: Reco
 
 export interface SankeyNode { id: string; col: number; ref: number; label: string; kind?: string }
 export interface SankeyLink { source: string; target: string; down: number; up: number }
-export interface SankeyData { nodes: SankeyNode[]; links: SankeyLink[]; total: number }
+export interface SankeyData { estimated?: boolean; nodes: SankeyNode[]; links: SankeyLink[]; total: number }
 
 export interface AlertEvent {
   id: number; type: string; rule: string; device: number; severity: "info" | "warning" | "critical"; title: string; detail: string;

@@ -3,7 +3,7 @@ import { query, type AlertEvent, type DeviceDetail, type SankeyData } from "../l
 import { ago, bytes, dayTime, fmtBytes, fmtRate } from "../lib/format";
 import { href, navigate, useFetch, useNow } from "../lib/hooks";
 import { historical, useView } from "../lib/view";
-import { Card, Empty, ErrorNote, Legend, PageHead, RangeControl } from "../components/Controls";
+import { BoundaryNotice, Card, Empty, ErrorNote, Legend, PageHead, RangeControl } from "../components/Controls";
 import { IconChart, IconChevron, IconTable } from "../components/Icons";
 import { RankList } from "../components/RankList";
 import { RenameDevice } from "../components/Rename";
@@ -57,6 +57,7 @@ export function DevicePage({ id }: { id: number }) {
         <RangeControl />
       </PageHead>
 
+      <BoundaryNotice estimated={d?.estimated || map.data?.estimated} />
       <div className={"kpi-row" + (res.stale ? " stale" : "")}>
         <div className="kpi hero"><div className="kpi-label">Download now</div><div className="kpi-value">{fmtRate(dev?.liveDown ?? 0).value}<span className="kpi-unit">{fmtRate(dev?.liveDown ?? 0).unit}</span></div></div>
         <div className="kpi"><div className="kpi-label">Upload now</div><div className="kpi-value">{fmtRate(dev?.liveUp ?? 0).value}<span className="kpi-unit">{fmtRate(dev?.liveUp ?? 0).unit}</span></div></div>

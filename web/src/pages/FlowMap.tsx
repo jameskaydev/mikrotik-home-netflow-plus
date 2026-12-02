@@ -2,7 +2,7 @@ import { query, type SankeyData } from "../lib/api";
 import { bytes } from "../lib/format";
 import { navigate, useFetch } from "../lib/hooks";
 import { historical, useView } from "../lib/view";
-import { Card, Empty, ErrorNote, PageHead, RangeControl, ZoneControl } from "../components/Controls";
+import { BoundaryNotice, Card, Empty, ErrorNote, PageHead, RangeControl, ZoneControl } from "../components/Controls";
 import { Sankey } from "../components/Sankey";
 
 export function FlowMap() {
@@ -17,6 +17,7 @@ export function FlowMap() {
         <RangeControl />
       </PageHead>
       {res.error && <ErrorNote message={res.error} />}
+      <BoundaryNotice estimated={data?.estimated} />
       <Card stale={res.stale} note={data && data.total > 0 ? `${bytes(data.total)} in total. Ribbon thickness is volume; hover for numbers, click a node to see its connections.` : undefined}>
         {data && data.nodes.length > 0 ? (
           <Sankey data={data} onSelect={(n) => {

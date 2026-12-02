@@ -364,7 +364,9 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, err)
 		return
 	}
-	writeJSON(w, map[string]any{"devices": list})
+	estimated,err:=s.eng.RangeEstimated(r.URL.Query().Get("range"))
+	if err!=nil { s.serverError(w,err); return }
+	writeJSON(w, map[string]any{"devices": list,"estimated":estimated})
 }
 
 func (s *Server) handleDevice(w http.ResponseWriter, r *http.Request) {

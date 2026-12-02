@@ -46,8 +46,8 @@ export function RangeControl({ live = false }: { live?: boolean }) {
       setError("Choose a valid date range of up to 366 days, ending no later than today.");
       return;
     }
-    if (first % 3600 || last % 3600) {
-      setError("Exact calendar reports require UTC-hour-aligned midnight boundaries. Choose UTC or a whole-hour timezone; fractional-offset history cannot be split accurately.");
+    if (first % 60 || last % 60) {
+      setError("Calendar reports require minute-aligned boundaries. Choose another date or timezone.");
       return;
     }
     setError("");
@@ -102,7 +102,7 @@ export function RangeControl({ live = false }: { live?: boolean }) {
         </div>
         <div className="range-calendar-note">
           <strong>{timezone}</strong>
-          <span>Hourly summaries · Only retained history is included. Missing data does not indicate zero usage.</span>
+          <span>Hourly summaries with minute-level boundary data when retained. Older partial hours may be estimated. Missing data does not indicate zero usage.</span>
         </div>
         {error && <div role="alert" className="error-note">{error}</div>}
       </form>}
@@ -169,4 +169,9 @@ export function Empty({ children }: { children: ReactNode }) {
 
 export function ErrorNote({ message }: { message: string }) {
   return <div className="error-note" role="alert">{message}</div>;
+}
+
+export function BoundaryNotice({ estimated }: { estimated?: boolean }) {
+  if (!estimated) return null;
+  return <div className="boundary-notice" role="status"><strong>Estimated boundary totals.</strong> Some minute records are no longer retained. Partial hours are proportionally estimated; complete hourly totals are unchanged.</div>;
 }

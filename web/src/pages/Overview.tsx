@@ -5,7 +5,7 @@ import { navigate, useFetch, useTween } from "../lib/hooks";
 import { useStableRate } from "../lib/liveui";
 import { useLive } from "../lib/live";
 import { useView } from "../lib/view";
-import { Card, ErrorNote, Legend, PageHead, RangeControl, ZoneControl } from "../components/Controls";
+import { BoundaryNotice, Card, ErrorNote, Legend, PageHead, RangeControl, ZoneControl } from "../components/Controls";
 import { IconChart, IconTable } from "../components/Icons";
 import { RankList, type RankItem } from "../components/RankList";
 import { ThroughputChart, ThroughputTable, type Sample } from "../components/ThroughputChart";
@@ -66,6 +66,7 @@ export function Overview() {
       </PageHead>
 
       {ov.error && !isLive && <ErrorNote message={ov.error} />}
+      {!isLive && <BoundaryNotice estimated={data?.estimated} />}
 
       <div className={"kpi-row" + (ov.stale ? " stale" : "")}>
         {isLive ? (

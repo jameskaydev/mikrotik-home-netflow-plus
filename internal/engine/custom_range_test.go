@@ -54,3 +54,11 @@ func TestCustomRangeRetainedHourlyTotals(t *testing.T) {
 		t.Fatalf("totals=%+v", got)
 	}
 }
+
+func TestCustomFractionalBoundaries(t *testing.T) {
+ from:=int64(1800000000)
+ name:=fmt.Sprintf("custom:%d:%d",from+1800,from+86400+1800)
+ if err:=ValidateRange(name,time.Unix(from+90000,0));err!=nil { t.Fatal(err) }
+ f:=ParseRange(name).filter(time.Unix(from+90000,0),nil)
+ if !f.Hybrid || !f.EndBoundary || f.From!=from+1800 || f.To!=from+88200 { t.Fatalf("%+v",f) }
+}

@@ -3,7 +3,7 @@ import { query, type DeviceInfo } from "../lib/api";
 import { ago, bytes, rate } from "../lib/format";
 import { navigate, useFetch, useNow } from "../lib/hooks";
 import { historical, useView } from "../lib/view";
-import { Card, Empty, ErrorNote, PageHead, RangeControl } from "../components/Controls";
+import { BoundaryNotice, Card, Empty, ErrorNote, PageHead, RangeControl } from "../components/Controls";
 import { IconRouter, IconSearch } from "../components/Icons";
 import { RenameDevice } from "../components/Rename";
 import { Sparkline } from "../components/Sparkline";
@@ -13,7 +13,7 @@ type SortKey = "volume" | "live" | "name" | "seen";
 export function Devices() {
   const { range } = useView();
   const r = historical(range);
-  const res = useFetch<{ devices: DeviceInfo[] }>(`/api/v1/devices${query({ range: r })}`, 5000);
+  const res = useFetch<{ devices: DeviceInfo[]; estimated?: boolean }>(`/api/v1/devices${query({ range: r })}`, 5000);
   const [sort, setSort] = useState<SortKey>("volume");
   const [q, setQ] = useState("");
   const now = useNow(5000);
@@ -45,6 +45,7 @@ export function Devices() {
         </label>
       </div>
       {res.error && <ErrorNote message={res.error} />}
+      <BoundaryNotice estimated={res.data?.estimated} />
       <Card className="flush" stale={res.stale}>
         <div className="tbl-wrap">
           <table className="tbl">
