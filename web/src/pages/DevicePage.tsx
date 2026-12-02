@@ -13,7 +13,7 @@ import { EventList } from "./Alerts";
 import { LiveFlows } from "./Flows";
 
 export function DevicePage({ id }: { id: number }) {
-  const { range } = useView();
+  const { range, timezone } = useView();
   const r = historical(range);
   const res = useFetch<DeviceDetail>(`/api/v1/devices/${id}${query({ range: r })}`, 10_000);
   const map = useFetch<SankeyData>(`/api/v1/sankey${query({ range: r, zone: "all", device: id })}`, 60_000);
@@ -50,7 +50,7 @@ export function DevicePage({ id }: { id: number }) {
             {dev.mac && <span className="mono">{dev.mac}</span>}
             {dev.vendor && <span>{dev.vendor}</span>}
             {dev.hostname && dev.hostname !== dev.name && <span>hostname {dev.hostname}</span>}
-            <span>first seen {dayTime(dev.firstSeen)}</span>
+            <span>first seen {dayTime(dev.firstSeen, timezone)}</span>
             <span>last seen {ago(dev.lastSeen, now)}</span>
           </span>
         )}>

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { Status } from "../lib/api";
 import { ago, bytes, count, dayTime, duration, pct, rate } from "../lib/format";
 import { useFetch, useNow } from "../lib/hooks";
+import { useView } from "../lib/view";
 import { Card, ErrorNote, PageHead } from "../components/Controls";
 import { IconCheck, IconCopy, IconCritical, IconWarn } from "../components/Icons";
 
@@ -45,6 +46,7 @@ function setupScript(s: Status): string {
 }
 
 export function StatusPage() {
+  const { timezone } = useView();
   const res = useFetch<Status>("/api/v1/status", 3000);
   const now = useNow(1000);
   const [copied, setCopied] = useState(false);
@@ -81,7 +83,7 @@ export function StatusPage() {
               : <State level="warn">{count(s.decoder.lostRecords)} records ({pct(s.decoder.lostRecords / Math.max(1, s.decoder.records + s.decoder.lostRecords), 2)})</State>],
             ["Undecodable", s.decoder.errors + s.decoder.unknownTemplate === 0 ? "none" : `${s.decoder.errors} malformed, ${s.decoder.unknownTemplate} before their template arrived`],
             ["Router clock", clock ? <>{Math.abs(clock.offsetMs) < 1500 ? "in sync" : `${(Math.abs(clock.offsetMs) / 1000).toFixed(1)} s ${clock.offsetMs > 0 ? "behind" : "ahead"}`} (corrected automatically)</> : "—"],
-            ["Router booted", clock ? <>{dayTime(Date.parse(clock.bootTime) / 1000)}{clock.reboots > 0 ? `, ${clock.reboots} reboot${clock.reboots > 1 ? "s" : ""} seen` : ""}</> : "—"],
+            ["Router booted", clock ? <>{dayTime(Date.parse(clock.bootTime) / 1000, timezone)}{clock.reboots > 0 ? `, ${clock.reboots} reboot${clock.reboots > 1 ? "s" : ""} seen` : ""}</> : "—"],
           ]} />
         </Card>
 
@@ -154,7 +156,7 @@ export function StatusPage() {
             ["By organisation", named ? `${e.naming.org} (${pct(e.naming.org / named)})` : "—"],
             ["Bare address", named ? `${e.naming.ip} (${pct(e.naming.ip / named)})` : "—"],
             ["DNS names remembered", count(e.dnsNames)],
-            ["Organisation database", e.asnDatabase ? `${e.asnDatabase}, built ${dayTime(e.asnBuilt)}` : "not installed"],
+            ["Organisation database", e.asnDatabase ? `${e.asnDatabase}, built ${dayTime(e.asnBuilt, timezone)}` : "not installed"],
             ["Devices known", count(e.devices)],
           ]} />
         </Card>

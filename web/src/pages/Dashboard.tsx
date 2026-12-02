@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import "../dashboard.css";
 import type { RateItem, Tick, Today } from "../lib/api";
-import { count, fmtBytes, fmtRate, pct } from "../lib/format";
+import { clockShort, count, fmtBytes, fmtRate, pct } from "../lib/format";
 import { useElementSize, useFetch, useNow, useTween } from "../lib/hooks";
 import { UnitHold, useFlip, useLiveRanking, useSmooth, useStableRate } from "../lib/liveui";
 import { LiveProvider, useLive } from "../lib/live";
-import { ViewProvider } from "../lib/view";
+import { ViewProvider, useView } from "../lib/view";
+import { calendarDate, midnightSeconds } from "../lib/timezone";
 import { IconCheck, IconCritical, IconWarn } from "../components/Icons";
 import { ThroughputChart, type Sample } from "../components/ThroughputChart";
 
@@ -94,6 +95,7 @@ function Rate({ bps, className }: { bps: number; className: string }) {
 function Board({ options, unit, wide }: { options: Options; unit: number; wide: boolean }) {
   const { tick, connected, series } = useLive();
   const now = useNow(1000);
+  const { timezone } = useView();
 
   // After an upgrade the server reports a different build: reload to pick it up.
   const build = useRef<string | undefined>(undefined);
@@ -103,14 +105,10 @@ function Board({ options, unit, wide }: { options: Options; unit: number; wide: 
     build.current = tick.build;
   }, [tick?.build]);
 
-  // "Today" runs from local midnight; the key changes at midnight so the query restarts.
-  const midnight = useMemo(() => {
-    const d = new Date(now);
-    d.setHours(0, 0, 0, 0);
-    return Math.floor(d.getTime() / 1000);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [new Date(now).toDateString()]);
-  const today = useFetch<Today>(`/api/v1/today?since=${midnight}`, 30_000).data;
+  // The wall display uses the saved reporting timezone, including DST.
+  const date = calendarDate(now, timezone);
+  const midnight = useMemo(() => midnightSeconds(date, timezone), [date, timezone]);
+  const today = useFetch<Today>(Number.isFinite(midnight) && midnight % 60 === 0 ? `/api/v1/today?since=${midnight}` : null, 30_000).data;
 
   const windowSeconds = wide ? 600 : 300;
   const chart = useMemo<Sample[]>(() => {
@@ -299,7 +297,8 @@ function StatusBar({ tick, connected, now }: { tick: Tick | null; connected: boo
     text = tick.apiConfigured ? "Router API unreachable, rates are about a minute behind" : "Delayed: flow records only";
   }
 
-  const clock = new Date(now).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+  const { timezone } = useView();
+  const clock = clockShort(now / 1000, timezone);
   return (
     <footer className={"dash-status " + level}>
       <span className="dash-state">
@@ -313,7 +312,7 @@ function StatusBar({ tick, connected, now }: { tick: Tick | null; connected: boo
           {tick.coverage != null && <span><IconCheck /><b>{pct(Math.min(tick.coverage, 1))}</b> coverage</span>}
         </span>
       )}
-      <span className="dash-clock">{tick?.routerName ? <span className="dash-router">{tick.routerName}</span> : null}{clock}</span>
+      <span className="dash-clock" title={timezone}>{tick?.routerName ? <span className="dash-router">{tick.routerName}</span> : null}{clock}</span>
     </footer>
   );
 }

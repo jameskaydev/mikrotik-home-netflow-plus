@@ -238,7 +238,7 @@ function Chip({ children, onClear }: { children: ReactNode; onClear: () => void 
 
 function History() {
   const route = useRoute();
-  const { range, zone } = useView();
+  const { range, zone, timezone } = useView();
   const r = historical(range);
   const p = route.params;
   const [text, setText] = useState(p.get("q") ?? "");
@@ -288,7 +288,7 @@ function History() {
                   <td><ServiceCell service={f.service} tunnel={f.tunnel} proto={f.proto} /> <ZoneTag zone={f.zone} /></td>
                   <td className="num">{bytes(f.down)}</td>
                   <td className="num">{bytes(f.up)}</td>
-                  <td className="num">{longRange ? dayTime(f.last) : clockShort(f.last)}</td>
+                  <td className="num">{longRange ? dayTime(f.last, timezone) : clockShort(f.last, timezone)}</td>
                   <td className="num">{duration(f.last - f.first)}</td>
                 </tr>
               ))}

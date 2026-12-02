@@ -37,15 +37,18 @@ export function pct(fraction: number, digits = 0): string {
   return (fraction * 100).toFixed(digits) + "%";
 }
 
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-const shortTimeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
-const dayFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const dayTimeFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
-
-export const clock = (unixSec: number) => timeFmt.format(new Date(unixSec * 1000));
-export const clockShort = (unixSec: number) => shortTimeFmt.format(new Date(unixSec * 1000));
-export const day = (unixSec: number) => dayFmt.format(new Date(unixSec * 1000));
-export const dayTime = (unixSec: number) => dayTimeFmt.format(new Date(unixSec * 1000));
+const formats = new Map<string, Intl.DateTimeFormat>();
+function formatTime(unixSec: number, timezone: string | undefined, kind: string, options: Intl.DateTimeFormatOptions): string {
+  if (!Number.isFinite(unixSec)) return "—";
+  const key = (timezone ?? "browser") + ":" + kind;
+  let f = formats.get(key);
+  if (!f) { f = new Intl.DateTimeFormat(undefined, { ...options, timeZone: timezone }); formats.set(key, f); }
+  return f.format(new Date(unixSec * 1000));
+}
+export const clock = (unixSec: number, timezone?: string) => formatTime(unixSec, timezone, "clock", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+export const clockShort = (unixSec: number, timezone?: string) => formatTime(unixSec, timezone, "short", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+export const day = (unixSec: number, timezone?: string) => formatTime(unixSec, timezone, "day", { month: "short", day: "numeric" });
+export const dayTime = (unixSec: number, timezone?: string) => formatTime(unixSec, timezone, "dayTime", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 export function ago(unixSec: number, nowMs = Date.now()): string {
   if (!unixSec) return "never";

@@ -1,6 +1,7 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { PresetRange, RangeName, ZoneName } from "../lib/api";
 import { useView } from "../lib/view";
+import { addCalendarDays, calendarDate, midnightSeconds, presetDates } from "../lib/timezone";
 import { IconCalendar, IconChevron, IconX } from "./Icons";
 
 export function Segmented<T extends string>({ label, options, value, onChange }: {
@@ -23,17 +24,9 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
 
 const RANGE_LABELS: Record<PresetRange, string> = { live: "Live", "15m": "15m", "1h": "1h", "6h": "6h", "24h": "24h", "7d": "7d", "30d": "30d" };
 
-// Format local calendar dates without converting midnight to UTC.
-function dateLabel(d: Date): string {
-  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
-}
-
-function localMidnight(value: string): Date {
-  return new Date(value + "T00:00:00");
-}
-
 export function RangeControl({ live = false }: { live?: boolean }) {
-  const { range, setRange } = useView();
+  const { range, setRange, timezone } = useView();
+  const dateLabel = (d: Date) => calendarDate(d.getTime(), timezone);
   const custom = range.startsWith("custom:");
   const bounds = custom ? range.split(":").slice(1).map(Number) : [];
   const today = dateLabel(new Date());
@@ -41,19 +34,20 @@ export function RangeControl({ live = false }: { live?: boolean }) {
   const [to, setTo] = useState(() => custom ? dateLabel(new Date(bounds[1] * 1000 - 1)) : today);
   const [editing, setEditing] = useState(false);
   const panelId = useId();
+  useEffect(() => { setEditing(false); setError(""); }, [timezone]);
   const [error, setError] = useState("");
   const names: PresetRange[] = live ? ["live", "15m", "1h", "6h", "24h", "7d", "30d"] : ["15m", "1h", "6h", "24h", "7d", "30d"];
   const value: RangeName = !live && range === "live" ? "1h" : range;
   function apply(start: string, finish: string) {
-    const a = localMidnight(start), b = localMidnight(finish);
-    b.setDate(b.getDate() + 1); // inclusive end date, including DST transitions
-    const first = a.getTime() / 1000, last = b.getTime() / 1000;
+    if (!start || !finish || start > finish || finish > today) { setError("Choose valid dates ending no later than today."); return; }
+    const first = midnightSeconds(start, timezone), last = midnightSeconds(addCalendarDays(finish, 1), timezone);
+    if (!Number.isFinite(first) || !Number.isFinite(last)) { setError("A selected date has no local midnight in this timezone. Choose another date or timezone."); return; }
     if (!start || !finish || !Number.isFinite(first) || !Number.isFinite(last) || first >= last || start > today || finish > today || last - first > 366 * 86400) {
       setError("Choose a valid date range of up to 366 days, ending no later than today.");
       return;
     }
     if (first % 3600 || last % 3600) {
-      setError("Historical reports use UTC hourly buckets; this timezone's midnight is not an exact hour boundary.");
+      setError("Exact calendar reports require UTC-hour-aligned midnight boundaries. Choose UTC or a whole-hour timezone; fractional-offset history cannot be split accurately.");
       return;
     }
     setError("");
@@ -63,12 +57,7 @@ export function RangeControl({ live = false }: { live?: boolean }) {
     setEditing(false);
   }
   function preset(which: "today" | "yesterday" | "week" | "month") {
-    const d = new Date();
-    let finish = today;
-    if (which === "yesterday") { d.setDate(d.getDate() - 1); finish = dateLabel(d); }
-    if (which === "week") d.setDate(d.getDate() - (d.getDay() + 6) % 7);
-    if (which === "month") d.setDate(1);
-    apply(dateLabel(d), finish);
+    apply(...presetDates(which, today));
   }
   return (
     <div className="range-calendar" onKeyDown={(e) => {
@@ -112,7 +101,7 @@ export function RangeControl({ live = false }: { live?: boolean }) {
           <button className="btn primary range-calendar-apply" type="submit">Apply range</button>
         </div>
         <div className="range-calendar-note">
-          <strong>{Intl.DateTimeFormat().resolvedOptions().timeZone}</strong>
+          <strong>{timezone}</strong>
           <span>Hourly summaries · Only retained history is included. Missing data does not indicate zero usage.</span>
         </div>
         {error && <div role="alert" className="error-note">{error}</div>}

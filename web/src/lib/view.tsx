@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { RangeName, ZoneName } from "./api";
 import { usePersistent } from "./hooks";
+import { resolveTimezone, validTimezone } from "./timezone";
 
 const RANGES: readonly RangeName[] = ["live", "15m", "1h", "6h", "24h", "7d", "30d"];
 const ZONES: readonly ZoneName[] = ["external", "wan", "site", "local", "all"];
@@ -15,6 +16,9 @@ interface ViewValue {
   setTheme: (t: Theme) => void;
   /** Resolved theme, after applying the OS preference when theme is "auto". */
   dark: boolean;
+  timezonePreference: string;
+  timezone: string;
+  setTimezone: (value: string) => void;
 }
 
 const ViewContext = createContext<ViewValue | null>(null);
@@ -38,6 +42,20 @@ export function ViewProvider({ children, forceTheme }: { children: ReactNode; fo
     if (r.startsWith("custom:")) setCustomRange(r);
     else { setCustomRange(null); setSavedRange(r); }
   }, [setSavedRange]);
+  const [timezonePreference, saveTimezone] = usePersistent<string>("nfp-timezone", "auto");
+  const timezone = resolveTimezone(timezonePreference);
+  const setTimezone = useMemo(() => (value: string) => {
+    if (!validTimezone(value)) return;
+    if (resolveTimezone(value) !== timezone) setCustomRange(null);
+    saveTimezone(value);
+  }, [saveTimezone, timezone]);
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === "nfp-timezone") setTimezone(event.newValue ?? "auto");
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [setTimezone]);
   const [zone, setZone] = usePersistent<ZoneName>("nfp-zone", "external", ZONES);
   const [theme, setTheme] = usePersistent<Theme>("nfp-theme", "auto", ["auto", "dark", "light"]);
   const [osDark, setOsDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
@@ -56,6 +74,6 @@ export function ViewProvider({ children, forceTheme }: { children: ReactNode; fo
   }, [theme, forceTheme]);
 
   const dark = forceTheme ? forceTheme === "dark" : theme === "auto" ? osDark : theme === "dark";
-  const value = useMemo(() => ({ range, setRange, zone, setZone, theme, setTheme, dark }), [range, setRange, zone, setZone, theme, setTheme, dark]);
+  const value = useMemo(() => ({ range, setRange, zone, setZone, theme, setTheme, dark, timezonePreference, timezone, setTimezone }), [range, setRange, zone, setZone, theme, setTheme, dark, timezonePreference, timezone, setTimezone]);
   return <ViewContext.Provider value={value}>{children}</ViewContext.Provider>;
 }

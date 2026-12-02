@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { post, put, type AlertEvent, type Rule } from "../lib/api";
 import { ago, dayTime, duration } from "../lib/format";
+import { useView } from "../lib/view";
 import { href, useFetch, useNow } from "../lib/hooks";
 import { Card, ErrorNote, PageHead } from "../components/Controls";
 import { IconCritical, IconInfo, IconWarn } from "../components/Icons";
@@ -12,6 +13,7 @@ const SEVERITY = {
 } as const;
 
 export function EventList({ events, now }: { events: AlertEvent[]; now: number }) {
+  const { timezone } = useView();
   return (
     <ul className="events">
       {events.map((e) => {
@@ -27,7 +29,7 @@ export function EventList({ events, now }: { events: AlertEvent[]; now: number }
               {e.detail && <div className="event-detail">{e.detail}</div>}
               <div className="event-meta">
                 <span>{e.rule || e.type}</span>
-                <span title={dayTime(e.started)}>{ago(e.started, now)}</span>
+                <span title={dayTime(e.started, timezone)}>{ago(e.started, now)}</span>
                 {!e.firing && e.resolved > e.started && <span>lasted {duration(e.resolved - e.started)}</span>}
                 {e.device > 0 && <a className="link" href={href(`/devices/${e.device}`)}>View device</a>}
               </div>
