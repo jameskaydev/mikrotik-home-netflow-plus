@@ -182,8 +182,8 @@ func (e *Engine) Overview(rangeName, zoneName string, dev int64) (*Overview, err
 		return nil, err
 	}
 	o.Down, o.Up, o.Conns = tot.Down, tot.Up, tot.Conns
-	if o.TopDevices, err = e.top(f, "dev", 10); err != nil {
-		return nil, err
+	if dev == 0 {
+		if o.TopDevices, err = e.top(f, "dev", 10); err != nil { return nil,err }
 	}
 	if o.TopDests, err = e.top(f, "dest", 10); err != nil {
 		return nil, err
@@ -280,6 +280,17 @@ func (e *Engine) deviceInfo(d *Device) DeviceInfo {
 		info.IPs = append(info.IPs, a.String())
 	}
 	return info
+}
+
+// LiveDevices supplies current rates and last-seen without any historical SQL.
+func (e *Engine) LiveDevices() map[int64]DeviceInfo {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out:=make(map[int64]DeviceInfo,len(e.devices))
+	for _,d:=range e.devices {out[d.DID]=e.deviceInfo(d)}
+	rows,_:=e.liveRowsLocked(time.Now())
+	for _,r:=range rows {if r.Zone=="local"{continue}; d,ok:=out[r.Dev];if !ok{continue};d.LiveDown+=r.Down;d.LiveUp+=r.Up;d.LiveConns++;out[r.Dev]=d}
+	return out
 }
 
 const sparkBuckets = 48
@@ -379,13 +390,11 @@ func (e *Engine) Device(did int64, rangeName string) (*DeviceDetail, error) {
 	info.Down, info.Up, info.Conns = o.Down, o.Up, o.Conns
 	det := &DeviceDetail{Device: info, Overview: o, Zones: map[string][2]uint64{}}
 	r := ParseRange(rangeName)
-	for _, z := range []flow.Zone{flow.ZoneWAN, flow.ZoneSite, flow.ZoneLocal} {
-		f := r.filter(time.Unix(o.To-1,0), []uint8{uint8(z)})
-		f.Dev = did
-		if t, err := e.st.Totals(f); err == nil {
-			det.Zones[z.String()] = [2]uint64{t.Down, t.Up}
-		}
-	}
+	f:=r.filter(time.Unix(o.To-1,0),nil)
+	f.Dev=did
+	zones,err:=e.st.ZoneTotals(f)
+	if err!=nil{return nil,err}
+	for _,z:=range []flow.Zone{flow.ZoneWAN,flow.ZoneSite,flow.ZoneLocal}{det.Zones[z.String()]=zones[uint8(z)]}
 	e.mu.Lock()
 	rows, _ := e.liveRowsLocked(time.Now())
 	e.mu.Unlock()

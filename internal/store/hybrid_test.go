@@ -27,6 +27,9 @@ func TestHybridBoundaryReports(t *testing.T) {
   sk,e:=s.Sankey(f,10);if e!=nil||len(sk)!=1||sk[0].Down!=down {t.Fatalf("sankey %+v err=%v",sk,e)}
  }
  check(1500,150,30,false)
+ f.Dev=1;check(1500,150,30,false)
+ z,e:=s.ZoneTotals(f);if e!=nil||z[1][0]!=1500{t.Fatalf("zone totals %v %v",z,e)}
+ f.Dev=2;v0,e:=s.Totals(f);if e!=nil||v0.Down!=0{t.Fatalf("device isolation %+v %v",v0,e)};f.Dev=1
  if _,err=s.db.Exec("DELETE FROM rollup_1m WHERE ts=?",h);err!=nil {t.Fatal(err)}
  check(1400,140,28,true)
  if _,err=s.db.Exec("DELETE FROM rollup_1m WHERE ts>=?",h+7200);err!=nil {t.Fatal(err)}

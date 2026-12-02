@@ -4,7 +4,7 @@ import { bytes, count, fmtBytes, fmtRate, pct, rate } from "../lib/format";
 import { navigate, useFetch, useTween } from "../lib/hooks";
 import { useStableRate } from "../lib/liveui";
 import { useLive } from "../lib/live";
-import { useView } from "../lib/view";
+import { reportInterval, useView } from "../lib/view";
 import { BoundaryNotice, Card, ErrorNote, Legend, PageHead, RangeControl, ZoneControl } from "../components/Controls";
 import { IconChart, IconTable } from "../components/Icons";
 import { RankList, type RankItem } from "../components/RankList";
@@ -34,7 +34,7 @@ export function Overview() {
   const { tick, series } = useLive();
   const isLive = range === "live";
   const [table, setTable] = useState(false);
-  const ov = useFetch<OverviewData>(isLive ? null : `/api/v1/overview${query({ range, zone })}`, range === "15m" || range === "1h" ? 10_000 : 60_000);
+  const ov = useFetch<OverviewData>(isLive ? null : `/api/v1/overview${query({ range, zone })}`, reportInterval(range, range === "15m" || range === "1h" ? 10_000 : 60_000));
 
   const liveSeries = useMemo<Sample[]>(() => {
     const cutoff = (series.length ? series[series.length - 1][0] : 0) - LIVE_WINDOW;
@@ -63,6 +63,7 @@ export function Overview() {
       <PageHead title="Overview" sub={isLive ? "What the network is doing right now" : "Traffic over the selected period"}>
         {!isLive && <ZoneControl />}
         <RangeControl live />
+        {range.startsWith("custom:") && <button className="btn" onClick={ov.reload}>Refresh report</button>}
       </PageHead>
 
       {ov.error && !isLive && <ErrorNote message={ov.error} />}

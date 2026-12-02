@@ -3,7 +3,7 @@ import { UnitHold, stableOrder, useFlip } from "../lib/liveui";
 import { query, type FlowRow, type LiveRow } from "../lib/api";
 import { bytes, clockShort, dayTime, duration, endpoint, rate } from "../lib/format";
 import { href, navigate, useFetch, useRoute } from "../lib/hooks";
-import { historical, useView } from "../lib/view";
+import { historical, reportInterval, useView } from "../lib/view";
 import { Card, Empty, ErrorNote, PageHead, RangeControl, Segmented, ZoneControl } from "../components/Controls";
 import { IconChevron, IconLock, IconPause, IconPlay, IconSearch, IconX } from "../components/Icons";
 
@@ -251,7 +251,7 @@ function History() {
 
   const filters = { device: p.get("device") ?? undefined, dest: p.get("dest") ?? undefined, service: p.get("service") ?? undefined };
   const label = p.get("label") ?? "";
-  const res = useFetch<{ rows: FlowRow[]; foldBelow: number }>(`/api/v1/flows${query({ range: r, zone, ...filters, q, sort, limit: 300 })}`, 30_000);
+  const res = useFetch<{ rows: FlowRow[]; foldBelow: number }>(`/api/v1/flows${query({ range: r, zone, ...filters, q, sort, limit: 300 })}`, reportInterval(r, 30_000));
   const clear = (key: "device" | "dest" | "service") =>
     navigate("/flows", { tab: "history", ...filters, [key]: undefined, label: undefined });
   const rows = res.data?.rows ?? [];

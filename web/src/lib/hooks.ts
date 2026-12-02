@@ -22,9 +22,9 @@ export function useFetch<T>(url: string | null, refreshMs = 0): FetchState<T> {
     let timer: number | undefined;
     const load = () => {
       get<T>(url, ctl.signal)
-        .then((data) => setState({ data, error: null, url }))
+        .then((data) => { if (!ctl.signal.aborted) setState({ data, error: null, url }); })
         .catch((e: Error) => {
-          if (e.name !== "AbortError") setState((s) => ({ ...s, error: e.message, url }));
+          if (!ctl.signal.aborted && e.name !== "AbortError") setState((s) => ({ ...s, error: e.message, url }));
         })
         .finally(() => {
           if (refreshMs > 0 && !ctl.signal.aborted) {

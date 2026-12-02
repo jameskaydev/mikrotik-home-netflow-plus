@@ -58,6 +58,8 @@ type Server struct {
 	password string
 	log      *slog.Logger
 
+	reportMu sync.Mutex
+	reportCache map[string]cachedReport
 	mu       sync.Mutex
 	sessions map[string]time.Time
 	clients  map[*client]struct{}
@@ -86,14 +88,15 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/v1/live", s.handleLive)
 	api("GET /api/v1/live/series", s.handleLiveSeries)
 	api("GET /api/v1/live/flows", s.handleLiveFlows)
+	api("GET /api/v1/live/devices", s.handleLiveDevices)
 	api("GET /api/v1/status", s.handleStatus)
 	api("GET /api/v1/today", s.handleToday)
-	api("GET /api/v1/overview", s.handleOverview)
-	api("GET /api/v1/devices", s.handleDevices)
-	api("GET /api/v1/devices/{id}", s.handleDevice)
+	api("GET /api/v1/overview", s.customReport(s.handleOverview))
+	api("GET /api/v1/devices", s.customReport(s.handleDevices))
+	api("GET /api/v1/devices/{id}", s.customReport(s.handleDevice))
 	api("PATCH /api/v1/devices/{id}", s.handleRenameDevice)
-	api("GET /api/v1/sankey", s.handleSankey)
-	api("GET /api/v1/flows", s.handleFlows)
+	api("GET /api/v1/sankey", s.customReport(s.handleSankey))
+	api("GET /api/v1/flows", s.customReport(s.handleFlows))
 	api("GET /api/v1/alerts/events", s.handleEvents)
 	api("POST /api/v1/alerts/ack", s.handleAck)
 	api("GET /api/v1/alerts/rules", s.handleRules)
@@ -328,6 +331,10 @@ func (s *Server) handleLiveFlows(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"rows": rows, "mode": mode, "total": total, "ts": time.Now().UnixMilli()})
 }
 
+func (s *Server) handleLiveDevices(w http.ResponseWriter,r *http.Request){
+	writeJSON(w,s.eng.LiveDevices())
+}
+
 // ---- history ----
 
 func (s *Server) handleToday(w http.ResponseWriter, r *http.Request) {
@@ -399,6 +406,7 @@ func (s *Server) handleRenameDevice(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, err.Error())
 		return
 	}
+	s.reportMu.Lock();s.reportCache=nil;s.reportMu.Unlock()
 	writeJSON(w, map[string]bool{"ok": true})
 }
 

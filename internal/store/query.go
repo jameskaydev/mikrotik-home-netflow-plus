@@ -71,7 +71,7 @@ func (f Filter) boundarySQL() (string, []any) {
 	}
 	// Minute and hourly summaries are written atomically. Reconcile the whole
 	// boundary hour before trusting its surviving minute rows.
-	q := "WITH edges(hour,lo,hi,denom) AS (VALUES "+strings.Join(values,",")+"), quality AS (SELECT e.*, (NOT EXISTS (SELECT 1 FROM rollup_1h h WHERE h.ts=e.hour) OR "+
+	q := "WITH edges(hour,lo,hi,denom) AS (VALUES "+strings.Join(values,",")+"), quality AS MATERIALIZED (SELECT e.*, (NOT EXISTS (SELECT 1 FROM rollup_1h h WHERE h.ts=e.hour) OR "+
 		"(SELECT COALESCE(SUM(up),0),COALESCE(SUM(down),0),COALESCE(SUM(conns),0) FROM rollup_1h WHERE ts=e.hour) = "+
 		"(SELECT COALESCE(SUM(up),0),COALESCE(SUM(down),0),COALESCE(SUM(conns),0) FROM rollup_1m WHERE ts>=e.hour AND ts<e.hour+3600)) AS exact FROM edges e)"
 	return q,args
@@ -85,11 +85,19 @@ func (f Filter) reportSource() (prefix, table string, args []any) {
 	weight := func(col string) string {
 		return "CAST(ROUND(h."+col+"*1.0*(q.hi-q.hour)/q.denom) AS INTEGER)-CAST(ROUND(h."+col+"*1.0*(q.lo-q.hour)/q.denom) AS INTEGER)"
 	}
+	// CROSS JOIN keeps the at-most-two edge rows on the outside of the
+	// join. Explicit device restrictions allow the existing (dev,ts)
+	// indexes to constrain every branch before aggregation.
+	hourDev, minuteDev, edgeDev := "", "", ""
+	if f.Dev != 0 {
+		hourDev, minuteDev, edgeDev = " AND dev=?", " AND m.dev=?", " AND h.dev=?"
+	}
 	prefix += ", report_rows AS ("+
-		"SELECT ts,dev,dest,svc,zone,up,down,conns FROM rollup_1h WHERE ts>=? AND ts<? AND ts NOT IN (SELECT hour FROM quality) "+
-		"UNION ALL SELECT m.ts,m.dev,m.dest,m.svc,m.zone,m.up,m.down,m.conns FROM quality q JOIN rollup_1m m ON m.ts>=q.lo AND m.ts<q.hi WHERE q.exact "+
-		"UNION ALL SELECT q.lo,h.dev,h.dest,h.svc,h.zone,"+weight("up")+","+weight("down")+","+weight("conns")+" FROM quality q JOIN rollup_1h h ON h.ts=q.hour WHERE NOT q.exact) "
+		"SELECT ts,dev,dest,svc,zone,up,down,conns FROM rollup_1h WHERE ts>=? AND ts<? AND ts NOT IN (SELECT hour FROM quality)"+hourDev+
+		" UNION ALL SELECT m.ts,m.dev,m.dest,m.svc,m.zone,m.up,m.down,m.conns FROM quality q CROSS JOIN rollup_1m m ON m.ts>=q.lo AND m.ts<q.hi WHERE q.exact"+minuteDev+
+		" UNION ALL SELECT q.lo,h.dev,h.dest,h.svc,h.zone,"+weight("up")+","+weight("down")+","+weight("conns")+" FROM quality q CROSS JOIN rollup_1h h ON h.ts=q.hour WHERE NOT q.exact"+edgeDev+") "
 	args=append(args,f.From,f.To)
+	if f.Dev!=0 { args=append(args,f.Dev,f.Dev,f.Dev) }
 	return prefix,"report_rows",args
 }
 
@@ -175,6 +183,17 @@ func (s *Store) Totals(f Filter) (TopRow, error) {
 	prefix, table, sourceArgs := f.reportSource()
 	err := s.db.QueryRow(prefix+"SELECT SUM(down), SUM(up), SUM(conns) FROM "+table+" WHERE "+where, append(sourceArgs,args...)...).Scan(&down, &up, &conns)
 	return TopRow{Down: uint64(down.Int64), Up: uint64(up.Int64), Conns: uint64(conns.Int64)}, err
+}
+
+// ZoneTotals groups traffic by zone in one scan instead of three.
+func (s *Store) ZoneTotals(f Filter) (map[uint8][2]uint64,error) {
+	where,args:=f.where()
+	prefix,table,sourceArgs:=f.reportSource()
+	rows,err:=s.db.Query(prefix+"SELECT zone,SUM(down),SUM(up) FROM "+table+" WHERE "+where+" GROUP BY zone",append(sourceArgs,args...)...)
+	if err!=nil{return nil,err};defer rows.Close()
+	out:=map[uint8][2]uint64{}
+	for rows.Next(){var z uint8;var d,u uint64;if err:=rows.Scan(&z,&d,&u);err!=nil{return nil,err};out[z]=[2]uint64{d,u}}
+	return out,rows.Err()
 }
 
 // DevicePoint is one bucket of a per-device series.

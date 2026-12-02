@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { RangeName, ZoneName } from "./api";
 import { usePersistent } from "./hooks";
-import { resolveTimezone, validTimezone } from "./timezone";
+import { calendarDate, resolveTimezone, validTimezone } from "./timezone";
 
 const RANGES: readonly RangeName[] = ["live", "15m", "1h", "6h", "24h", "7d", "30d"];
 const ZONES: readonly ZoneName[] = ["external", "wan", "site", "local", "all"];
@@ -76,4 +76,18 @@ export function ViewProvider({ children, forceTheme }: { children: ReactNode; fo
   const dark = forceTheme ? forceTheme === "dark" : theme === "auto" ? osDark : theme === "dark";
   const value = useMemo(() => ({ range, setRange, zone, setZone, theme, setTheme, dark, timezonePreference, timezone, setTimezone }), [range, setRange, zone, setZone, theme, setTheme, dark, timezonePreference, timezone, setTimezone]);
   return <ViewContext.Provider value={value}>{children}</ViewContext.Provider>;
+}
+
+// Completed custom reports load once per selection; ongoing reports refresh
+// once per minute. Rolling presets retain their existing refresh cadence.
+export function reportInterval(range: RangeName, normal: number): number {
+  if (!range.startsWith("custom:")) return normal;
+  const end = Number(range.split(":")[2]);
+  return end * 1000 <= Date.now() ? 0 : 60_000;
+}
+export function rangeLabel(range: RangeName, timezone: string): string {
+  if (!range.startsWith("custom:")) return range;
+  const [, from, to] = range.split(":").map(Number);
+  const a = calendarDate(from * 1000, timezone), b = calendarDate(to * 1000 - 1, timezone);
+  return a === b ? a : a + " – " + b;
 }

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { query, type DeviceInfo } from "../lib/api";
 import { ago, bytes, rate } from "../lib/format";
 import { navigate, useFetch, useNow } from "../lib/hooks";
-import { historical, useView } from "../lib/view";
+import { historical, reportInterval, rangeLabel, useView } from "../lib/view";
 import { BoundaryNotice, Card, Empty, ErrorNote, PageHead, RangeControl } from "../components/Controls";
 import { IconRouter, IconSearch } from "../components/Icons";
 import { RenameDevice } from "../components/Rename";
@@ -11,20 +11,22 @@ import { Sparkline } from "../components/Sparkline";
 type SortKey = "volume" | "live" | "name" | "seen";
 
 export function Devices() {
-  const { range } = useView();
+  const { range, timezone } = useView();
   const r = historical(range);
-  const res = useFetch<{ devices: DeviceInfo[]; estimated?: boolean }>(`/api/v1/devices${query({ range: r })}`, 5000);
+  const res = useFetch<{ devices: DeviceInfo[]; estimated?: boolean }>(`/api/v1/devices${query({ range: r })}`, reportInterval(r, 5000));
+  const custom = r.startsWith("custom:");
+  const live = useFetch<Record<string, DeviceInfo>>(custom ? "/api/v1/live/devices" : null, 5000);
   const [sort, setSort] = useState<SortKey>("volume");
   const [q, setQ] = useState("");
   const now = useNow(5000);
 
   const devices = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const list = (res.data?.devices ?? []).filter((d) =>
+    const list = (res.data?.devices ?? []).map(d => { const l = custom ? live.data?.[String(d.id)] : undefined; return l ? {...d, liveDown:l.liveDown, liveUp:l.liveUp, liveConns:l.liveConns, lastSeen:l.lastSeen} : d; }).filter((d) =>
       !needle || `${d.name} ${d.hostname} ${d.mac} ${d.vendor} ${d.ips.join(" ")}`.toLowerCase().includes(needle));
     const key = (d: DeviceInfo) => sort === "volume" ? d.down + d.up : sort === "live" ? d.liveDown + d.liveUp : sort === "seen" ? d.lastSeen : 0;
     return list.sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : key(b) - key(a) || a.name.localeCompare(b.name));
-  }, [res.data, sort, q]);
+  }, [res.data, sort, q, custom, live.data]);
   const maxVolume = Math.max(1, ...devices.map((d) => d.down + d.up));
 
   const th = (key: SortKey, label: string, num = true) => (
@@ -37,6 +39,7 @@ export function Devices() {
     <div className="page">
       <PageHead title="Devices" sub="Everything on the local network that has sent traffic through the router">
         <RangeControl />
+        {custom && <button className="btn" onClick={res.reload}>Refresh report</button>}
       </PageHead>
       <div className="filter-row">
         <label className="search">
@@ -54,7 +57,7 @@ export function Devices() {
                 {th("name", "Device", false)}
                 <th>Address</th>
                 {th("live", "Now")}
-                {th("volume", `Volume, ${r}`)}
+                {th("volume", `Volume, ${rangeLabel(r, timezone)}`)}
                 <th>Trend</th>
                 {th("seen", "Last seen")}
               </tr>
