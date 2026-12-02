@@ -2,7 +2,7 @@ import { useState } from "react";
 import { query, type AlertEvent, type DeviceDetail, type DeviceInfo, type SankeyData } from "../lib/api";
 import { ago, bytes, dayTime, fmtBytes, fmtRate } from "../lib/format";
 import { href, navigate, useFetch, useNow } from "../lib/hooks";
-import { historical, reportInterval, rangeLabel, useView } from "../lib/view";
+import { heavyRange, historical, reportInterval, rangeLabel, useView } from "../lib/view";
 import { BoundaryNotice, Card, Empty, ErrorNote, Legend, PageHead, RangeControl } from "../components/Controls";
 import { IconChart, IconChevron, IconTable } from "../components/Icons";
 import { RankList } from "../components/RankList";
@@ -15,7 +15,7 @@ import { LiveFlows } from "./Flows";
 export function DevicePage({ id }: { id: number }) {
   const { range, timezone } = useView();
   const r = historical(range);
-  const custom = r.startsWith("custom:");
+  const custom = heavyRange(r);
   const label = rangeLabel(r, timezone);
   const [mapKey, setMapKey] = useState("");
   const selectedMap = id + ":" + r;
@@ -62,7 +62,7 @@ export function DevicePage({ id }: { id: number }) {
           </span>
         )}>
         <RangeControl />
-        {custom && <button className="btn" onClick={res.reload}>Refresh report</button>}
+        {custom && <button className="btn" onClick={() => { res.reload(); if (showMap) map.reload(); }}>Refresh report</button>}
       </PageHead>
 
       <BoundaryNotice estimated={d?.estimated || (showMap && !map.stale && map.data?.estimated)} />

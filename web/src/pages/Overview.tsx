@@ -4,7 +4,7 @@ import { bytes, count, fmtBytes, fmtRate, pct, rate } from "../lib/format";
 import { navigate, useFetch, useTween } from "../lib/hooks";
 import { useStableRate } from "../lib/liveui";
 import { useLive } from "../lib/live";
-import { reportInterval, useView } from "../lib/view";
+import { heavyRange, reportInterval, useView } from "../lib/view";
 import { BoundaryNotice, Card, ErrorNote, Legend, PageHead, RangeControl, ZoneControl } from "../components/Controls";
 import { IconChart, IconTable } from "../components/Icons";
 import { RankList, type RankItem } from "../components/RankList";
@@ -63,7 +63,7 @@ export function Overview() {
       <PageHead title="Overview" sub={isLive ? "What the network is doing right now" : "Traffic over the selected period"}>
         {!isLive && <ZoneControl />}
         <RangeControl live />
-        {range.startsWith("custom:") && <button className="btn" onClick={ov.reload}>Refresh report</button>}
+        {heavyRange(range) && <button className="btn" onClick={ov.reload}>Refresh report</button>}
       </PageHead>
 
       {ov.error && !isLive && <ErrorNote message={ov.error} />}

@@ -9,3 +9,7 @@ Overview, Devices, device details and Flow Map use existing hourly rollups plus 
 ## Preview builds
 
 Fork CI builds the frontend, runs Go tests and checks an ARMv7 cross-build before publishing a multi-platform preview image to GHCR on the feature branch. The original upstream package release workflow is restricted to the upstream repository. Preview tags are not stable releases. The repository owner may need to enable Actions and set the package visibility to Public in GitHub package settings. Do not replace a running router container until the preview build passes, its image is accessible, and the existing persistent SQLite database and configuration have been backed up.
+
+## Embedded-router report performance
+
+Longer rolling reports (6h, 24h, 7d, 30d) refresh at a minimum of 60, 120, 300 and 300 seconds respectively. Completed custom reports load once; ongoing custom reports refresh every 60 seconds. Long-range device flow maps load on demand. Live device counters use a separate endpoint. The server serializes expensive reports and caches up to 16 encoded responses, each no larger than 128 KiB; manual Refresh report bypasses the cache. No extra database tables or retention changes are required.

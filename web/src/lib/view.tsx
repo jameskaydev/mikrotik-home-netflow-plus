@@ -79,8 +79,11 @@ export function ViewProvider({ children, forceTheme }: { children: ReactNode; fo
 }
 
 // Completed custom reports load once per selection; ongoing reports refresh
-// once per minute. Rolling presets retain their existing refresh cadence.
+// once per minute. Longer rolling presets refresh at reduced intervals.
 export function reportInterval(range: RangeName, normal: number): number {
+  if (range === "6h") return Math.max(normal, 60_000);
+  if (range === "24h") return Math.max(normal, 120_000);
+  if (range === "7d" || range === "30d") return Math.max(normal, 300_000);
   if (!range.startsWith("custom:")) return normal;
   const end = Number(range.split(":")[2]);
   return end * 1000 <= Date.now() ? 0 : 60_000;
@@ -90,4 +93,8 @@ export function rangeLabel(range: RangeName, timezone: string): string {
   const [, from, to] = range.split(":").map(Number);
   const a = calendarDate(from * 1000, timezone), b = calendarDate(to * 1000 - 1, timezone);
   return a === b ? a : a + " – " + b;
+}
+
+export function heavyRange(range: RangeName): boolean {
+  return range.startsWith("custom:") || ["6h", "24h", "7d", "30d"].includes(range);
 }

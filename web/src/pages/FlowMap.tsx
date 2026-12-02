@@ -1,7 +1,7 @@
 import { query, type SankeyData } from "../lib/api";
 import { bytes } from "../lib/format";
 import { navigate, useFetch } from "../lib/hooks";
-import { historical, reportInterval, useView } from "../lib/view";
+import { heavyRange, historical, reportInterval, useView } from "../lib/view";
 import { BoundaryNotice, Card, Empty, ErrorNote, PageHead, RangeControl, ZoneControl } from "../components/Controls";
 import { Sankey } from "../components/Sankey";
 
@@ -15,7 +15,7 @@ export function FlowMap() {
       <PageHead title="Flow map" sub="Which devices use which services, and where the traffic goes">
         <ZoneControl />
         <RangeControl />
-        {r.startsWith("custom:") && <button className="btn" onClick={res.reload}>Refresh report</button>}
+        {heavyRange(r) && <button className="btn" onClick={res.reload}>Refresh report</button>}
       </PageHead>
       {res.error && <ErrorNote message={res.error} />}
       <BoundaryNotice estimated={data?.estimated} />

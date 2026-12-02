@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { query, type DeviceInfo } from "../lib/api";
 import { ago, bytes, rate } from "../lib/format";
 import { navigate, useFetch, useNow } from "../lib/hooks";
-import { historical, reportInterval, rangeLabel, useView } from "../lib/view";
+import { heavyRange, historical, reportInterval, rangeLabel, useView } from "../lib/view";
 import { BoundaryNotice, Card, Empty, ErrorNote, PageHead, RangeControl } from "../components/Controls";
 import { IconRouter, IconSearch } from "../components/Icons";
 import { RenameDevice } from "../components/Rename";
@@ -14,7 +14,7 @@ export function Devices() {
   const { range, timezone } = useView();
   const r = historical(range);
   const res = useFetch<{ devices: DeviceInfo[]; estimated?: boolean }>(`/api/v1/devices${query({ range: r })}`, reportInterval(r, 5000));
-  const custom = r.startsWith("custom:");
+  const custom = heavyRange(r);
   const live = useFetch<Record<string, DeviceInfo>>(custom ? "/api/v1/live/devices" : null, 5000);
   const [sort, setSort] = useState<SortKey>("volume");
   const [q, setQ] = useState("");
